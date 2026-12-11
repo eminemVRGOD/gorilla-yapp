@@ -427,6 +427,7 @@ setTimeout(function(){ if(!window.YAPPS){ window.YAPPS={mode:"demo",error:"The s
     turn: (() => { let p = null; return () => (p = p || auth("turn").then(r => r.iceServers).catch(e => { p = null; throw e; })); })(),
     async resetPassword() { throw { code: "use_code", message: "Ask the owner for a reset code." }; },
     async deleteUser() { await auth("delete"); token = null; ls.set(TOKEN_KEY, null); me = null; },
+    async ytInfo(ids) { const r = await call("db", { ops: [{ op: "ytInfo", ids }] }); return (r.results[0] || {}).info || {}; },
     async invitePreview(code, from) { return auth("invite", { code, from }); },
     async pushKey() {
       const r = await call("db", { ops: [{ op: "pushKey" }] });
@@ -2052,6 +2053,28 @@ html.spooky[data-sky="dark"] .toast.big{background:#c4510e}
 .inv-share-row .ga-qr svg{width:100%;height:100%}
 .inv-code{font-size:18px;letter-spacing:.12em;padding:6px 10px;border-radius:8px;background:var(--pine0,var(--canopy))}
 .inv-bad{background:#e5484d22;border-color:#e5484d}
+/* server mods, tester badge, YouTube previews, push to talk */
+.po-srv-btns{display:flex;flex-wrap:wrap;gap:6px}
+.po-srv-btns .btn,.po-srv-btns .danger-btn{padding:6px 10px;font-size:13px}
+.tester-tag{display:inline-block;margin-left:5px;padding:0 6px;border-radius:5px;background:#7c4dff33;color:#cbb8ff;border:1px solid #7c4dff88;font:600 10.5px/16px var(--body);vertical-align:2px;letter-spacing:.02em}
+:root:not([data-sky="dark"]):not([data-sky="night"]) .tester-tag{background:#ede4ff;color:#5b32c9}
+.yt-card{display:flex;flex-direction:column;max-width:400px;margin-top:6px;border-radius:12px;overflow:hidden;background:var(--pine1,var(--canopy));border:1px solid var(--line,var(--vine));border-left:3px solid #ff3d3d}
+.yt-thumb{position:relative;display:block;padding:0;border:0;background:#000;cursor:pointer;aspect-ratio:16/9;width:100%}
+.yt-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.yt-play{position:absolute;left:50%;top:50%;width:62px;height:44px;margin:-22px 0 0 -31px;border-radius:12px;background:#ff0033e6}
+.yt-play::after{content:"";position:absolute;left:25px;top:12px;border-style:solid;border-width:10px 0 10px 17px;border-color:transparent transparent transparent #fff}
+.yt-thumb:hover .yt-play{background:#ff0033}
+.yt-frame{width:100%;aspect-ratio:16/9;border:0;display:block;background:#000}
+.yt-player{position:fixed;right:16px;bottom:calc(96px + env(safe-area-inset-bottom,0px));z-index:56;width:min(420px,calc(100vw - 32px));border-radius:14px;overflow:hidden;background:var(--pine0,#111);border:1px solid var(--line,#333);box-shadow:0 18px 44px #000b}
+.yt-player-bar{display:flex;align-items:center;gap:8px;padding:6px 6px 6px 12px}
+.yt-player-bar b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:13.5px;color:var(--ink,#eee)}
+@media (max-width:700px){ .yt-player{left:16px;right:16px;width:auto;bottom:calc(84px + env(safe-area-inset-bottom,0px))} }
+.yt-meta{padding:8px 12px 10px;display:flex;flex-direction:column;gap:2px}
+.yt-title{font-weight:600;color:var(--ink,var(--fog));display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.yt-by{color:var(--ink3,var(--fog-faint))}
+.ptt-btn{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(88px + env(safe-area-inset-bottom,0px));z-index:57;padding:12px 22px;border-radius:999px;border:2px solid var(--line,var(--vine));background:var(--pine3,var(--leaf));color:var(--ink,var(--fog));font:600 15px var(--body);box-shadow:0 10px 26px #0008;touch-action:none;user-select:none;-webkit-user-select:none}
+.ptt-btn.inbar{position:static;transform:none;display:block;width:100%;margin-top:8px;padding:9px 12px;font-size:14px;box-shadow:none;border-radius:10px}
+.ptt-btn.on{background:var(--online,#4caf50);border-color:var(--online,#4caf50);color:#fff}
 </style>
 
 </head>
@@ -2191,11 +2214,123 @@ const CMDS = [
 ];
 const lvToHex = lv => "#"+lv.map(v=>Math.round(v*255/9).toString(16).padStart(2,"0")).join("");
 const hexToLv = h => { const m=/^#?([0-9a-f]{6})$/i.exec(h||""); if(!m) return [5,3,2]; return [0,2,4].map(i=>Math.round(parseInt(m[1].slice(i,i+2),16)*9/255)); };
-const BAD_WORDS = [["fuck",0],["motherfuck",0],["shit",0],["bullshit",0],["bitch",0],["bastard",0],["asshole",0],["dumbass",1],["jackass",1],["dick",1],["cunt",0],["pussy",1],["slut",0],["whore",0],["fag",1],["faggot",0],["retard",0],["nigger",0],["nigga",0],["damn",1],["goddamn",0],["crap",1],["piss",1],["cock",1],["wtf",1],["stfu",1],["tits",1],["porn",0],["dildo",0],["kys",1]];
-const LEET = {a:"[a@4*]",e:"[e3*]",i:"[i1!*|]",o:"[o0*]",u:"[uv*]",s:"[s$5]",t:"[t7+]",g:"[g9]",l:"[l1|]",c:"[ck(]",k:"[kc]"};
-const BAD_RE = new RegExp(BAD_WORDS.map(([w,strict])=>"(?<![a-z0-9])"+w.split("").map(ch=>(LEET[ch]||ch)+"+").join("[^a-z0-9\\s]*")+(strict?"(?:s|es|ed|ing|y)?(?![a-z0-9])":"[a-z]*")).join("|"),"gi");
-const censor = t => String(t??"").replace(BAD_RE, "🍌🍌🍌");
-const hasBad = t => { BAD_RE.lastIndex=0; const r=BAD_RE.test(String(t||"")); BAD_RE.lastIndex=0; return r; };
+/*CENSOR-START*/
+// Swear filter shared by the server and the app (the app has an exact copy), so it can't be skipped.
+// It looks through tricks people use to sneak words past it: look-alike letters from other alphabets,
+// fancy fonts, accents, numbers and symbols for letters (sh1t, $hit, f*ck), dots or spaces between
+// letters (f.u.c.k, f u c k), repeated letters (fuuuck), invisible characters and common misspellings.
+// mode 0 = at the start of a word (catches endings too), 1 = the whole word (plus s/ed/ing...), 2 = anywhere, even inside a longer word.
+const BAD_WORDS = [["fuck",2],["fuk",0],["fuq",0],["fck",1],["fcuk",0],["fuc",1],["shit",2],["sht",1],["shyt",0],["bitch",2],["btch",0],["biatch",0],["bich",1],
+  ["bastard",0],["ass",1],["asshole",0],["azz",1],["dumbass",1],["jackass",1],["dick",1],["dik",1],["cunt",2],["pussy",1],["slut",2],["whore",2],["hoe",1],["thot",1],
+  ["fag",1],["faggot",2],["retard",2],["nigg",2],["niga",1],["nigr",0],["damn",1],["goddamn",0],["crap",1],["piss",1],["cock",1],["cum",1],["wtf",1],["stfu",1],["gtfo",1],
+  ["tits",1],["titty",0],["boob",1],["porn",0],["dildo",2],["kys",1],["rape",1],["skank",0],["wank",0],["twat",1],["douche",0],["arse",1],["bollock",0],
+  ["spic",1],["chink",1],["kike",1],["tranny",1],["dyke",1],["coon",1],
+  ["pron",1],["nigha",1],["retrd",1],["sloot",1],["mfer",1],["mf",1],["shiet",1],["sheit",1],["nlgg",2],["niqq",2],["niqa",1],["niger",1],["nlger",1],["niqer",1],["nlgger",0],["nigr",1],["nigor",1],["nygger",0],["nyger",1],["nega",1],["negar",1],["neger",1],["negga",1],["neggr",0],["nigar",1],["nigur",1],["niggr",0],["nigah",1],["niguh",0],["nigher",1],["nikka",1],["nibba",1],["nibber",1],["negro",1],["nig",1],["nignog",0],["kneegrow",0],["kneegro",0],["neeger",0],["nicca",1],["nigka",1],["biotch",0],["beyotch",0],["biach",1],["basterd",0],["damm",1],["dayum",1],
+  ["penis",1],["peenis",0],["vagina",0],["sex",1],["horny",1],["nude",1],["asshat",0],["dumass",1],["nazi",1],["hitler",1],["heil",1],["rapist",1],["molest",0],["pedo",1],["pedophile",0],
+  ["fking",1],["fkin",1],["fkn",1],["fk",1],["fukin",1],["phuk",0],["killyourself",2],["killurself",2],["kyself",0],["bish",1],["shiz",1],["fuxk",0],["fvck",0]];
+// real words that happen to contain a bad word
+const BAD_OK = ["nigeria", "nigerian", "nigerien", "fuchsia", "kyss", "sussex", "essex", "middlesex", "unisex", "sextant", "sexton", "pedometer", "heilong", "shetland", "nudest", "denude", "nudge", "scunthorpe", "snigger", "sniggering", "retardant", "retardation", "shitake", "shiitake", "cocktail", "peacock", "hancock", "cockpit", "cockroach", "cocky", "hitchcock",
+  "niggle", "niggling", "niggard", "assassin", "bassist", "cumulative", "cucumber", "spicy", "titan", "raccoon", "cocoon", "dickens", "dickinson", "grape", "therapist", "scrap", "skyscraper", "classic", "slutty"];
+// letters from other alphabets that look like Latin ones
+const BAD_HOMO = { "а": "a", "е": "e", "ё": "e", "о": "o", "р": "p", "с": "c", "у": "y", "х": "x", "к": "k", "м": "m", "т": "t", "н": "h", "в": "b", "і": "i", "ї": "i", "ј": "j", "ѕ": "s", "ԁ": "d", "ɡ": "g", "һ": "h", "ԛ": "q", "ԝ": "w", "ү": "y", "ц": "u", "и": "u", "п": "n", "г": "r", "ф": "f",
+  "α": "a", "β": "b", "ε": "e", "η": "n", "ι": "i", "κ": "k", "ν": "v", "ο": "o", "ρ": "p", "τ": "t", "υ": "u", "χ": "x", "ω": "w", "μ": "u", "σ": "o", "ς": "c",
+  "ƒ": "f", "ս": "u", "օ": "o", "ց": "g", "ı": "i", "ł": "l", "ø": "o", "đ": "d", "ð": "d", "ħ": "h", "ŧ": "t", "ß": "ss", "æ": "ae", "œ": "oe", "ɑ": "a", "ʋ": "u", "ɪ": "i", "ᴜ": "u", "ᴄ": "c", "ᴋ": "k", "ꜱ": "s", "ʜ": "h", "ᴛ": "t", "ʙ": "b" };
+// numbers and symbols used as letters
+const BAD_LEET = { "0": "o", "1": "i", "!": "i", "|": "i", "3": "e", "€": "e", "4": "a", "@": "a", "5": "s", "$": "s", "§": "s", "7": "t", "+": "t", "9": "g", "8": "b", "(": "c", "¢": "c", "¡": "i", "×": "x" };
+const BAD_ZW = /[­͏؜ᅟᅠ឴឵᠋-᠏​-‏‪-‮⁠-⁯ㅤ︀-️﻿ﾠ]/;
+const BAD_CLS = { a: "[a*]", e: "[e*]", i: "[i*y]", o: "[o*]", u: "[uvx*]", l: "[li]", c: "[ckqx]", k: "[kcq]", s: "[sz]", z: "[zs]" };
+const badPart = ch => (ch === "f" ? "(?:f|ph)" : (BAD_CLS[ch] || ch)) + "+";
+const BAD_RE = new RegExp(BAD_WORDS.map(([w, mode]) => (mode === 2 ? "" : "(?<![a-z])") + w.split("").map(badPart).join("[^a-z\\s]{0,3}") +
+  (mode === 1 ? "(?:s|es|ed|d|er|ers|ing|in|y|z)?(?![a-z])" : "[a-z]*")).join("|"), "g");
+
+// a few words are also caught when spaces are put inside them ("fu ck")
+const BAD_RE_SP = new RegExp(["fuck", "nigg", "faggot", "killyourself", "killurself", "kneegrow"].map(w => w.split("").map(badPart).join("[^a-z]{0,3}")).join("|"), "g");
+// words people split with a space ("sh it", "bi tch"): pieces joined back together must be the whole bad word
+const BAD_JOIN_SKIP = ["ass", "cum", "hoe", "sex", "penis", "dam", "damn", "crap", "piss", "tits", "boob", "arse", "coon", "spic", "dyke", "fk", "mf", "heil", "nude", "pedo", "azz"];
+const BAD_WHOLE = new RegExp("^(?:" + BAD_WORDS.filter(([w]) => !BAD_JOIN_SKIP.includes(w)).map(([w]) => w.split("").map(badPart).join("") + "(?:s|es|ed|er|ers|ing|in|y|z)?").join("|") + ")$");
+// Makes a plain lowercase copy of the text, remembering where each letter came from.
+function badNorm(t) {
+  const out = [], map = [];
+  let i = 0;
+  for (const ch of String(t)) {
+    const at = i; i += ch.length;
+    if (BAD_ZW.test(ch)) continue;
+    const cp = ch.codePointAt(0);
+    let c;
+    if (cp >= 0x1f1e6 && cp <= 0x1f1ff) c = String.fromCharCode(97 + cp - 0x1f1e6); // 🇫 🇺 letters
+    else if (cp >= 0x1f130 && cp <= 0x1f189 && (cp - 0x1f130) % 32 < 26) c = String.fromCharCode(97 + (cp - 0x1f130) % 32); // 🅵 🄵 🅕 boxed letters
+    else {
+      c = ch.normalize("NFKD").replace(/[̀-ͯ⃐-⃿]/g, "").toLowerCase();
+      if (!c) continue;
+      c = [...c].map(x => BAD_HOMO[x] || BAD_LEET[x] || x).join("");
+    }
+    for (const x of c) { const code = x.charCodeAt(0); out.push(x.length === 1 && code < 128 ? x : code >= 0xd800 && code <= 0xdfff ? "#" : x.length === 1 ? x : "#"); map.push([at, ch.length]); }
+  }
+  // join single letters split up by spaces or symbols: "f u c k", "s-h-i-t"
+  const s = out.join(""), keep = new Array(out.length).fill(true);
+  const re = /(?:^|[^a-z*])([a-z*](?:[^a-z*\n]{1,3}[a-z*]){2,})(?![a-z*])/g;
+  let m;
+  while ((m = re.exec(s))) {
+    const start = m.index + m[0].length - m[1].length;
+    for (let k = start; k < start + m[1].length; k++) if (!/[a-z*]/.test(s[k])) keep[k] = false;
+    re.lastIndex = start + m[1].length;
+  }
+  const o2 = [], m2 = [];
+  out.forEach((x, k) => { if (keep[k]) { o2.push(x); m2.push(map[k]); } });
+  return { s: o2.join(""), map: m2 };
+}
+function badHits(t) {
+  const { s, map } = badNorm(t), hits = [];
+  BAD_RE.lastIndex = 0;
+  let m;
+  while ((m = BAD_RE.exec(s))) {
+    if (!m[0]) { BAD_RE.lastIndex++; continue; }
+    let a = m.index, b = m.index + m[0].length;
+    while (a > 0 && /[a-z]/.test(s[a - 1])) a--;
+    let e = b; while (e < s.length && /[a-z]/.test(s[e])) e++;
+    const word = s.slice(a, e);
+    if (BAD_OK.some(w => word.includes(w))) continue;
+    const from = map[m.index][0], last = map[b - 1];
+    hits.push([from, last[0] + last[1]]);
+  }
+  // pieces split by spaces: try joining 2 or 3 short neighbours
+  const toks = []; { const tr = /[a-z*]+/g; let t; while ((t = tr.exec(s))) toks.push([t.index, t.index + t[0].length, t[0]]); }
+  for (let k = 0; k < toks.length; k++) {
+    for (let n = 2; n <= 3 && k + n <= toks.length; n++) {
+      const part = toks.slice(k, k + n);
+      if (part.some(p => p[2].length > 5) || !part.some(p => p[2].length <= 3)) continue;
+      if (part.some((p, q) => q && !/^\s{1,2}$/.test(s.slice(part[q - 1][1], p[0])))) continue;
+      const joined = part.map(p => p[2]).join("");
+      if (!BAD_WHOLE.test(joined) || BAD_OK.some(w => joined.includes(w))) continue;
+      const last = map[part[n - 1][1] - 1];
+      hits.push([map[part[0][0]][0], last[0] + last[1]]);
+    }
+  }
+  // second look with all spaces taken out
+  const sp = [], spMap = [];
+  for (let k = 0; k < s.length; k++) if (!/\s/.test(s[k])) { sp.push(s[k]); spMap.push(map[k]); }
+  const s3 = sp.join("");
+  BAD_RE_SP.lastIndex = 0;
+  while ((m = BAD_RE_SP.exec(s3))) {
+    if (!m[0]) { BAD_RE_SP.lastIndex++; continue; }
+    let a = m.index, e = m.index + m[0].length;
+    while (a > 0 && /[a-z]/.test(s3[a - 1])) a--;
+    while (e < s3.length && /[a-z]/.test(s3[e])) e++;
+    if (BAD_OK.some(w => s3.slice(a, e).includes(w))) continue;
+    const from = spMap[m.index][0], last = spMap[m.index + m[0].length - 1];
+    hits.push([from, last[0] + last[1]]);
+  }
+  return hits;
+}
+const censor = t => {
+  const str = String(t ?? ""); if (!str) return str;
+  const hits = badHits(str); if (!hits.length) return str;
+  let out = "", at = 0;
+  for (const [a, b] of hits.sort((x, y) => x[0] - y[0])) { if (a < at) { at = Math.max(at, b); continue; } out += str.slice(at, a) + "🍌🍌🍌"; at = b; }
+  return out + str.slice(at);
+};
+const hasBad = t => badHits(String(t || "")).length > 0;
+/*CENSOR-END*/
 const SHOP = {
   hat:[["pumpkin","Pumpkin hat",40,"h"],["witch","Witch hat",60,"h"],["sprout","Sprout",20,"c"],["flower","Flower",20,"c"],["bandana","Bandana",25,"c"],["cap","Backwards cap",25,"c"],["chef","Chef hat",25,"c"],["pirate","Pirate hat",30,"r"],["catears","Cat ears",35,"r"],["bunny","Bunny ears",35,"r"],["gradcap","Grad cap",40,"r"],["viking","Viking helmet",40,"r"],["propeller","Propeller cap",45,"r"],["mushroom","Mushroom cap",45,"r"],["leafcrown","Leaf crown",50,"r"],["cone","Traffic cone",60,"r"],["wizard","Wizard hat",60,"e"],["unicorn","Unicorn horn",90,"e"],["astronaut","Space helmet",120,"e"],["dragon","Dragon horns",150,"e"],["rgbcrown","RGB crown",250,"l"]],
   face:[["wink","Wink",30,"c"],["silly","Silly",30,"c"],["cool","Too cool",40,"r"],["dizzy","Dizzy",50,"r"],["starry","Starry eyes",60,"e"],["hearteyes","Heart eyes",80,"e"],["robot","Robot eyes",200,"l"]],
@@ -2790,14 +2925,14 @@ function startServers(){
       private:!!s.private, code:s.code||"", members:Array.isArray(s.members)?s.members:[],
       chans:s.chans.slice(0,20).map(c=>({id:String(c.id).slice(0,24), topic:String(c.topic||"").slice(0,120), ann:!!c.ann, cat:String(c.cat||"").slice(0,24), see:/^(mods|tag:.{1,20})$/.test(c.see||"")?c.see:""})), voice:["Hangout VC"].concat(s.stage?[STUMP]:[]),
       tag:/^[A-Z0-9]{2,5}$/.test(s.tag||"")?s.tag:"", tagIcon:TAG_ICONS[s.tagIcon]?s.tagIcon:"leaf", tagColor:HEXC(s.tagColor||s.color), cat:s.cat||"", stage:!!s.stage, stageSpk:Array.isArray(s.stageSpk)?s.stageSpk:[],
-      iconImg: mediaOk(s.iconImg)?s.iconImg:null, bannerImg: mediaOk(s.bannerImg)?s.bannerImg:null, bannerBg: SERVER_BG_KEYS.includes(s.bannerBg)?s.bannerBg:"",
+      iconImg: mediaOk(s.iconImg)?s.iconImg:null, bannerImg: mediaOk(s.bannerImg)?s.bannerImg:null, bannerBg: SERVER_BG_KEYS.includes(s.bannerBg)?s.bannerBg:"", smute: s.smute && typeof s.smute==="object" ? s.smute : {}, smods: Array.isArray(s.smods)?s.smods.slice(0,20):[], sslow: s.sslow && typeof s.sslow==="object" ? s.sslow : {},
       bots: Array.isArray(s.bots)?s.bots.filter(b=>BOT_IDS.includes(b)):DEFAULT_BOTS.slice(),
       sroles: Array.isArray(s.sroles)?s.sroles.slice(0,10).filter(r=>r&&r.id).map(r=>({id:String(r.id).slice(0,12), name:String(r.name||"Role").slice(0,20), color:/^#[0-9a-f]{6}$/i.test(r.color)?r.color:"#99aab5"})):[],
       smem: s.smem && typeof s.smem==="object" ? s.smem : {},
       welcome: s.welcome && s.welcome.on ? {on:true, msg:String(s.welcome.msg||"").slice(0,300), rules:String(s.welcome.rules||"").slice(0,600), tags:(Array.isArray(s.welcome.tags)?s.welcome.tags:[]).map(t=>String(t).slice(0,20)).filter(Boolean).slice(0,8)} : null
     })).filter(s=>!s.bans.includes(S.uid));
     if(S.mapId!=="home" && !allMaps().some(m=>m.id===S.mapId)){ S.mapId="forest"; S.chan="general"; if(S.loggedIn) switchTo(); }
-    if(S.loggedIn){ refreshHero(); syncWatchers(); renderRail(); renderChans(); if(S.view==="vc") renderStage(); setTimeout(maybeMigrateJoined,0); if($("dcTitle") && document.activeElement!==$("dcQ")) openDiscover(); }
+    if(S.loggedIn){ refreshHero(); syncWatchers(); renderRail(); renderChans(); if(S.mapId.startsWith("s-")) renderTroop(); if(S.view==="vc") renderStage(); setTimeout(maybeMigrateJoined,0); if($("dcTitle") && document.activeElement!==$("dcQ")) openDiscover(); }
   });
 }
 function ensureLive(uid){ if(!S.livePromise) S.livePromise=initLive(uid); return S.livePromise; }
@@ -2920,10 +3055,10 @@ function renderEmailAuth(){
 function openResetWithCode(email){
   openModal(`<div class="card" role="dialog" aria-modal="true" aria-labelledby="rcTitle" style="width:min(440px,100%)">
     <div class="row"><h2 id="rcTitle">🔑 Reset password</h2><button class="icon-btn" data-close aria-label="Close">✕</button></div>
-    <p class="note" style="text-align:left;margin:0">Gorilla Yapps doesn't send emails. Ask the site owner for a <b>reset code</b> (they can make one in Settings → Moderation), then type it here.</p>
+    <p class="note" style="text-align:left;margin:0">Gorilla Yapps doesn't send emails. Ask the site owner for a <b>reset code</b> (they can make one in Settings → Moderation), then type it here. If you're the site owner, type your recovery key instead.</p>
     <form id="rcForm" class="auth-form" novalidate>
       <div class="field"><label for="rcEmail">Email</label><input id="rcEmail" type="email" autocomplete="email" value="${esc(email||"")}"></div>
-      <div class="field"><label for="rcCode">Reset code</label><input id="rcCode" class="code-input" maxlength="9" autocomplete="off" placeholder="ABCD2345"></div>
+      <div class="field"><label for="rcCode">Reset code</label><input id="rcCode" class="code-input" maxlength="64" autocomplete="off" placeholder="ABCD2345"></div>
       ${pwField("rcPw","New password","new-password","At least 8 characters, with a letter and a number")}
       ${pwField("rcPw2","Confirm new password","new-password")}
       <div class="err" id="rcErr"></div>
@@ -3271,7 +3406,7 @@ const CAN_SCREEN = !!(navigator.mediaDevices && navigator.mediaDevices.getDispla
 function voiceNote(){
   if(!S.fb) return "Demo mode: live mic voice works on the real site. Typed voice and sounds work here.";
   if(!V.mic) return "🎙️ Mic is off or blocked. Allow the microphone in your browser to talk, or type to talk below.";
-  return V.micOn ? "🎙️ Your mic is live. Everyone in this room can hear you." : "🔇 You're muted. Tap the mic button to talk.";
+  return V.micOn ? "🎙️ Your mic is live. Everyone in this room can hear you." : local.ptt ? "Push to talk is on. Hold "+(TOUCH?"the Hold to talk button":pttKeyName(pttKey()))+" to talk." : "🔇 You're muted. Tap the mic button to talk.";
 }
 function silentStream(){ try{ const ctx=actx||new (window.AudioContext||window.webkitAudioContext)(); actx=actx||ctx; return ctx.createMediaStreamDestination().stream; }catch(e){ return new MediaStream(); } }
 async function startVoice(){
@@ -4287,8 +4422,10 @@ function showAuthApp(){ const el=$("authApp"); if(el) el.innerHTML = ON_SITE() &
 window.addEventListener("load", ()=>setTimeout(showAuthApp, 300));
 
 /* ================= badges ================= */
+function testerTag(uid){ const p=S.profiles[uid]; return p && p.tester ? `<span class="tester-tag" title="Early tester: helped test Gorilla Yapps before launch">Tester</span>` : ""; }
 function badgesOf(uid){
   const p=S.profiles[uid]||{}, out=[];
+  if(p.tester) out.push(["🧪","Early Tester","Helped test Gorilla Yapps before launch"]);
   if(uid===S.ownerUid) out.push(["👑","Owner","Runs Gorilla Yapps"]);
   if(rolesOf(uid).some(r=>r.perms&&(r.perms.manageMessages||r.perms.timeout))) out.push(["🛡️","Mod","Helps keep the troop safe"]);
   if((S.allServersRaw||[]).some(x=>x.owner===uid)) out.push(["🏗️","Server Builder","Made their own server"]);
@@ -4789,6 +4926,7 @@ function renderFeed(){
     } else {
       if(x.fwd) body+=`<div class="fwd-label">${ic("fwd")} Forwarded${x.fwd.where?` from ${esc(x.fwd.where)}`:""}</div>`;
       if(x.text) body+=`<div class="${x.fwd?"text fwd-text":"text"}">${fmtText(x.text)}${x.edited?` <span class="edited">(edited)</span>`:""}</div>`;
+      if(ON_SITE() && x.text && !x.fwd){ const yid=ytId(x.text); if(yid) body+=ytCardHTML(yid); }
       if(x.sticker && x.cst && mediaOk(x.cst)) body+=`<div class="sticker cst"><img src="${esc(mediaSrc(x.cst))}" alt="${esc(String(x.sticker).slice(2))} sticker" loading="lazy"></div>`;
       else if(x.sticker) body+=`<div class="sticker">${stickerSVG(x.sticker)}</div>`;
       if(x.voice && x.voice.data) body+=voiceHTML(x);
@@ -4803,7 +4941,7 @@ function renderFeed(){
       if(x.img && /^[a-f0-9]{32}$/.test(x.img)) body+=`<img class="shot" data-img="${x.img}" alt="Image from ${esc(p.name)}">`;
     }
     const replyHtml = x.reply ? `<div class="reply-to" data-jump="${esc(x.reply.id)}"><span class="av xs">${av(prof(x.reply.uid))}</span><b>${esc(prof(x.reply.uid).name)}</b><span>${esc(x.reply.text||"sticker")}</span></div>` : "";
-    h+=`<div class="msg ${cont?"cont":""} ${mention?"mention":""} ${x.pending?"pending":""}" id="msg-${esc(x.id)}">${replyHtml}${cont?`<span class="hover-time">${fmtTime(x.ts).replace(/\s?[AP]M$/i,"")}</span>`:`<div class="av" data-profile="${esc(x.uid)}">${av(p)}</div>`}<div>${cont?"":`<div class="who"><b data-profile="${esc(x.uid)}" ${nameAttr(x.uid,mine)}>${esc(nickOf(x.uid)||p.display||p.name)}</b>${srvTag(x.uid)}${gotwTag(x.uid)}${bdayTag(p)}${isBotUid(x.uid)?`<span class="bot-tag" title="Built-in bot">BOT</span>`:""}<time>${fmtTime(x.ts)}</time>${mention?`<span class="tagged">TAGGED!</span>`:""}${x.pinned?`<span class="pin-flag">📌 pinned</span>`:""}</div>`}${body}${reacts?`<div class="reacts">${reacts}</div>`:""}</div>${tools}</div>`;
+    h+=`<div class="msg ${cont?"cont":""} ${mention?"mention":""} ${x.pending?"pending":""}" id="msg-${esc(x.id)}">${replyHtml}${cont?`<span class="hover-time">${fmtTime(x.ts).replace(/\s?[AP]M$/i,"")}</span>`:`<div class="av" data-profile="${esc(x.uid)}">${av(p)}</div>`}<div>${cont?"":`<div class="who"><b data-profile="${esc(x.uid)}" ${nameAttr(x.uid,mine)}>${esc(nickOf(x.uid)||p.display||p.name)}</b>${srvTag(x.uid)}${testerTag(x.uid)}${gotwTag(x.uid)}${bdayTag(p)}${isBotUid(x.uid)?`<span class="bot-tag" title="Built-in bot">BOT</span>`:""}<time>${fmtTime(x.ts)}</time>${mention?`<span class="tagged">TAGGED!</span>`:""}${x.pinned?`<span class="pin-flag">📌 pinned</span>`:""}</div>`}${body}${reacts?`<div class="reacts">${reacts}</div>`:""}</div>${tools}</div>`;
     prev=x;
   });
   const more = !q && S.msgs.length>=S.msgLimit;
@@ -4929,19 +5067,23 @@ function renderTyping(){
   $("typing").innerHTML = t ? `<span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>${t}…` : "";
 }
 function renderTroop(){
-  const sm=statusMap(), on=onlineUids(), all=Object.keys(S.profiles);
+  const sm=statusMap(), on=onlineUids(), cm0=curMap()||{}, isSrv=S.mapId!=="home" && !cm0.builtin && String(cm0.id||"").startsWith("s-");
+  const all=Object.keys(S.profiles).filter(u=>!isSrv || inServer(cm0,u));
   const byName=(a,b)=>prof(a).name.localeCompare(prof(b).name);
   const friends=all.filter(u=>S.friends.has(u)&&u!==S.uid).sort((a,b)=>(on.has(b)-on.has(a))||byName(a,b));
-  const own=S.ownerUid && S.profiles[S.ownerUid] ? S.ownerUid : null;
+  const own=isSrv ? (cm0.owner && S.profiles[cm0.owner] ? cm0.owner : null) : (S.ownerUid && S.profiles[S.ownerUid] ? S.ownerUid : null);
   const placed=new Set(own?[own]:[]);
+  const smodList=isSrv ? (cm0.smods||[]).filter(u=>S.profiles[u] && u!==own && all.includes(u)).sort((a,b)=>(on.has(b)-on.has(a))||prof(a).name.localeCompare(prof(b).name)) : [];
+  smodList.forEach(u=>placed.add(u));
   const sm2=curMap()||{}, srvGroups=String(sm2.id||"").startsWith("s-") ? (sm2.sroles||[]).map(r=>{ const mem=all.filter(u=>!placed.has(u) && (sm2.smem||{})[u]===r.id).sort((a,b)=>(on.has(b)-on.has(a))||byName(a,b)); mem.forEach(u=>placed.add(u)); return {r,mem}; }).filter(x=>x.mem.length) : [];
   const roleGroups=((S.roles||{}).list||[]).map(r=>{ const mem=all.filter(u=>!placed.has(u) && rolesOf(u)[0]===r).sort((a,b)=>(on.has(b)-on.has(a))||byName(a,b)); mem.forEach(u=>placed.add(u)); return {r,mem}; }).filter(x=>x.mem.length);
   const online=all.filter(u=>on.has(u)&&!S.friends.has(u)&&!placed.has(u)).sort(byName), offline=all.filter(u=>!on.has(u)&&!S.friends.has(u)&&!placed.has(u)).sort(byName);
   const top=[...all].sort((a,b)=>xpOf(prof(b))-xpOf(prof(a))).slice(0,5).filter(u=>xpOf(prof(u))>0);
-  const row=(u,isOn)=>{const p=prof(u), st=sm.get(u);return `<button class="member ${isOn?"":"off"}" data-profile="${esc(u)}" title="${isOn?ST_LABEL[st]:"Offline"}"><div class="av sm">${av(p)}${isOn?`<span class="dot ${st}"></span>`:""}</div><div class="m-info"><b><span ${nameAttr(u,false)}>${esc(nickOf(u)||p.display||p.name)}</span>${srvTag(u)}${gotwTag(u)}${bdayTag(p)}${u===S.ownerUid?'<span class="crown" title="Owner">👑</span>':""}${u===S.uid?'<span class="you-tag">YOU</span>':""}${S.friends.has(u)?'<span class="fav" title="Friend">★</span>':""}${isTimedOut(u)?'<span class="to-badge" title="Timed out">⏳</span>':""}</b>${activityOf(p)?`<small class="act-line">${activityText(p)}</small>`:p.status?`<small>${esc(censor(p.status))}</small>`:""}</div></button>`;};
+  const row=(u,isOn)=>{const p=prof(u), st=sm.get(u);return `<button class="member ${isOn?"":"off"}" data-profile="${esc(u)}" title="${isOn?ST_LABEL[st]:"Offline"}"><div class="av sm">${av(p)}${isOn?`<span class="dot ${st}"></span>`:""}</div><div class="m-info"><b><span ${nameAttr(u,false)}>${esc(nickOf(u)||p.display||p.name)}</span>${srvTag(u)}${testerTag(u)}${gotwTag(u)}${bdayTag(p)}${u===own?`<span class="crown" title="${isSrv?"Server owner":"Owner"}">👑</span>`:""}${u===S.uid?'<span class="you-tag">YOU</span>':""}${S.friends.has(u)?'<span class="fav" title="Friend">★</span>':""}${isTimedOut(u)?'<span class="to-badge" title="Timed out">⏳</span>':""}</b>${activityOf(p)?`<small class="act-line">${activityText(p)}</small>`:p.status?`<small>${esc(censor(p.status))}</small>`:""}</div></button>`;};
   $("troop").innerHTML=gotwCardHTML(curMap())+
     ""+
-    (own?`<div class="cat"><span class="sign owner-sign">👑 Owner — 1</span></div>${row(own,on.has(own))}`:"")+
+    (own?`<div class="cat"><span class="sign owner-sign">👑 ${isSrv?"Server owner":"Owner"} — 1</span></div>${row(own,on.has(own))}`:"")+
+    (smodList.length?`<div class="cat"><span class="sign">Server mods — ${smodList.length}</span></div>${smodList.map(u=>row(u,on.has(u))).join("")}`:"")+
     srvGroups.map(({r,mem})=>`<div class="cat"><span class="sign role-sign" style="--rc:${esc(r.color)}">${esc(r.name)} — ${mem.length}</span></div>${mem.map(u=>row(u,on.has(u))).join("")}`).join("")+
     roleGroups.map(({r,mem})=>`<div class="cat"><span class="sign role-sign" style="--rc:${esc(r.color)}">${esc(r.name)} — ${mem.length}</span></div>${mem.map(u=>row(u,on.has(u))).join("")}`).join("")+
     (friends.filter(u=>!placed.has(u)).length?`<div class="cat"><span class="sign">Friends — ${friends.filter(u=>on.has(u)).length}/${friends.length}</span></div>${friends.filter(u=>!placed.has(u)).map(u=>row(u,on.has(u))).join("")}`:"")+
@@ -5964,6 +6106,68 @@ if("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("messa
 (function(){ try{ const sp=new URLSearchParams(location.search), q=sp.get("invite"), sv=sp.get("srv"); if(q && /^[A-Za-z0-9_]{3,16}$/.test(q)){ local.invite=q; saveLocal(); } if(sv && /^[A-Za-z0-9_-]{1,40}$/.test(sv)){ try{ localStorage.setItem("gy_joinsrv", sv); }catch(e){} } if(q||sv) history.replaceState(null,"",location.pathname); }catch(e){} })();
 function inviteLink(){ const me=myProfile(), sv=S.inviteSrv?"srv="+encodeURIComponent(S.inviteSrv):""; return me && me.name ? location.origin+"/?invite="+encodeURIComponent(me.name)+(sv?"&"+sv:"") : location.origin+"/"+(sv?"?"+sv:""); }
 
+
+/* ----- YouTube link previews ----- */
+const YT_RE=/(?:https?:\/\/)?(?:www\.|m\.|music\.)?(?:youtube\.com\/(?:watch\?(?:[^\s#]*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])/;
+const ytId = t => { const m=YT_RE.exec(String(t||"")); return m?m[1]:null; };
+S.ytInfo={}; S.ytWant=new Set();
+function ytCardHTML(id){
+  const i=S.ytInfo[id]; if(i && i.gone) return "";
+  if(!i) { S.ytWant.add(id); clearTimeout(S.ytT); S.ytT=setTimeout(loadYtInfo,150); }
+  return `<div class="yt-card" data-yt="${id}"><button type="button" class="yt-thumb" data-ytplay="${id}" aria-label="Play video"><img src="https://i.ytimg.com/vi/${id}/mqdefault.jpg" alt="" loading="lazy"><span class="yt-play" aria-hidden="true"></span></button><div class="yt-meta"><b class="yt-title">${i&&i.title?esc(i.title):"YouTube video"}</b><small class="yt-by">${i&&i.by?esc(i.by)+" · ":""}YouTube</small></div></div>`;
+}
+async function loadYtInfo(){
+  const ids=[...S.ytWant].filter(id=>!(id in S.ytInfo)).slice(0,10); S.ytWant.clear(); if(!ids.length || !window.YAPPS || !YAPPS.ytInfo) return;
+  ids.forEach(id=>S.ytInfo[id]=S.ytInfo[id]||{loading:true});
+  let info={}; try{ info=await YAPPS.ytInfo(ids)||{}; }catch(e){}
+  ids.forEach(id=>{ const v=info[id]; S.ytInfo[id]=v||{};
+    document.querySelectorAll(`.yt-card[data-yt="${id}"]`).forEach(c=>{ if(v && v.gone){ c.remove(); return; } if(v && v.title){ c.querySelector(".yt-title").textContent=v.title; c.querySelector(".yt-by").textContent=(v.by?v.by+" · ":"")+"YouTube"; } }); });
+}
+// videos play in a small player that stays put while you keep chatting
+function openYtPlayer(id){
+  let p=$("ytPlayer");
+  if(!p){ document.body.insertAdjacentHTML("beforeend",`<div class="yt-player" id="ytPlayer" role="dialog" aria-label="Video player"><div class="yt-player-bar"><b id="ytPlayerTitle"></b><button type="button" class="icon-btn" id="ytPlayerClose" aria-label="Close video">✕</button></div><div id="ytPlayerBox"></div></div>`); p=$("ytPlayer"); $("ytPlayerClose").onclick=()=>p.remove(); }
+  const i=S.ytInfo[id]||{}; $("ytPlayerTitle").textContent=i.title||"YouTube video";
+  $("ytPlayerBox").innerHTML=`<iframe class="yt-frame" src="https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0&modestbranding=1&playsinline=1" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" title="YouTube video"></iframe>`;
+}
+document.addEventListener("click", e=>{ const b=e.target.closest && e.target.closest("[data-ytplay]"); if(!b) return; e.preventDefault(); openYtPlayer(b.dataset.ytplay); });
+
+/* ----- push to talk ----- */
+S.pttDown=false;
+const pttKey = () => local.pttKey || "Backquote";
+const pttKeyName = c => ({Backquote:"`", Space:"Space", ControlLeft:"Left Ctrl", ControlRight:"Right Ctrl", AltLeft:"Left Alt", AltRight:"Right Alt", ShiftLeft:"Left Shift", ShiftRight:"Right Shift", CapsLock:"Caps Lock", Tab:"Tab", Mouse4:"Mouse 4"})[c] || String(c||"").replace(/^Key/,"").replace(/^Digit/,"").replace(/^Numpad/,"Num ");
+function pttActive(){ return !!local.ptt && typeof V!=="undefined" && !!V && !!V.mic && !!S.vc; }
+function pttCanTalk(){ if(isTimedOut()) return false; try{ if(typeof isStumpVid==="function" && isStumpVid(S.vc) && !stumpSpeaker(S.vc,S.uid)) return false; }catch(e){} return true; }
+function pttSet(down){
+  if(typeof V==="undefined" || !V || !V.mic) return;
+  if(down && !pttCanTalk()) return;
+  S.pttDown=down; V.micOn=down;
+  try{ V.mic.getAudioTracks().forEach(t=>t.enabled=down); }catch(e){}
+  try{ syncPresence(); }catch(e){}
+  try{ renderVcBar(); }catch(e){} try{ if(S.view==="vc") renderStage(); }catch(e){}
+  renderPttBtn();
+}
+function renderPttBtn(){
+  let b=$("pttBtn");
+  if(!pttActive()){ if(b) b.remove(); return; }
+  const bar=$("vcbar"), inBar=innerWidth>700 && bar && !bar.hidden;
+  if(b && (inBar ? b.parentNode!==bar : b.parentNode!==document.body)){ b.remove(); b=null; }
+  if(!b){ (inBar?bar:document.body).insertAdjacentHTML("beforeend",`<button type="button" class="ptt-btn${inBar?" inbar":""}" id="pttBtn"></button>`); b=$("pttBtn");
+    const down=e=>{ e.preventDefault(); try{ b.setPointerCapture(e.pointerId); }catch(x){} pttSet(true); }, up=()=>{ if(S.pttDown) pttSet(false); };
+    b.addEventListener("pointerdown",down); b.addEventListener("pointerup",up); b.addEventListener("pointercancel",up); b.addEventListener("lostpointercapture",up); b.addEventListener("contextmenu",e=>e.preventDefault()); }
+  b.classList.toggle("on", S.pttDown);
+  b.textContent=S.pttDown?"Talking…":(TOUCH?"Hold to talk":"Hold "+pttKeyName(pttKey())+" to talk");
+}
+document.addEventListener("keydown",e=>{
+  if(!pttActive() || e.code!==pttKey() || e.repeat) return;
+  const t=e.target, typing=t && (t.tagName==="INPUT" || t.tagName==="TEXTAREA" || t.isContentEditable);
+  if(typing && (e.key.length===1 || e.code==="Space")) return;
+  e.preventDefault(); pttSet(true);
+});
+document.addEventListener("keyup",e=>{ if(S.pttDown && e.code===pttKey()) pttSet(false); });
+window.addEventListener("blur",()=>{ if(S.pttDown) pttSet(false); });
+setInterval(()=>{ if(pttActive()){ if(!S.pttDown && V.micOn) pttSet(false); else renderPttBtn(); } else renderPttBtn(); }, 400);
+
 /* ----- server invite links ----- */
 function pendingJoin(){ try{ const v=JSON.parse(localStorage.getItem("gy_joincode")||"null"); return v && v.code && Date.now()-(+v.ts||0)<7*864e5 ? v : null; }catch(e){ return null; } }
 function clearJoin(){ try{ localStorage.removeItem("gy_joincode"); }catch(e){} }
@@ -6103,7 +6307,7 @@ function feedCacheReset(){ try{ const f=$("feed"); if(f) f._h=null; }catch(e){} 
 
 
 
-const EMOJI_ICON={"↩":"reply","↪":"fwd","➕":"plus","✏️":"edit","✏":"edit","📌":"pin","🔖":"bookmark","📋":"copy","👤":"user","💬":"chat","🧵":"thread","🚩":"flag","⏳":"hourglass","🗑":"trash","🗑️":"trash",
+const EMOJI_ICON={"↩":"reply","↪":"fwd","✏️":"edit","✏":"edit","📌":"pin","🔖":"bookmark","📋":"copy","👤":"user","💬":"chat","🧵":"thread","🚩":"flag","⏳":"hourglass","🗑":"trash","🗑️":"trash",
   "👋":"userPlus","🎮":"gamepad","📅":"calendar","🏆":"trophy","⚙":"gear","⚙️":"gear","🎨":"tag","🤖":"bot","➕":"plus","😀":"smile","🔊":"speaker","✅":"check","🔕":"bellOff","🔔":"bell",
   "🚪":"logout","📲":"phone","❓":"help","🐞":"bug","🔍":"search","📥":"inbox","🧭":"compass","🖼":"sticker","🖼️":"sticker","🏷":"tag","🏷️":"tag","⏹":"check"};
 function iconizeMenu(menu){
@@ -6185,9 +6389,9 @@ const HEXC = c => /^#[0-9a-f]{6}$/i.test(c||"") ? c : "#2e7d32";
 /* which servers show in your server list: public ones you joined, plus private ones you're in */
 function myJoinedSrv(){ const p=myProfile(); return p && Array.isArray(p.srvJoined) ? p.srvJoined : null; }
 function railHas(s){
-  if(s.owner===S.uid || S.isOwner || (Array.isArray(s.members)&&s.members.includes(S.uid))) return true;
+  if(s.owner===S.uid || (Array.isArray(s.members)&&s.members.includes(S.uid))) return true;
   if(s.private) return false;
-  const j=myJoinedSrv(); return j===null ? true : j.includes(s.docId);
+  const j=myJoinedSrv(); return j!==null && j.includes(s.docId);
 }
 function inServer(m, uid){ if(!m || !m.docId) return false; const p=S.profiles[uid]||{}; return m.owner===uid || (m.members||[]).includes(uid) || (Array.isArray(p.srvJoined)&&p.srvJoined.includes(m.docId)); }
 function rebuildServers(){ if(S._onServers && S._srvList) S._onServers(S._srvList); }
@@ -7070,8 +7274,24 @@ function renderRailExtras(){
 
 /* ================= permissions, roles, moderation ================= */
 const PERMS=[["manageMessages","Delete and pin any message"],["timeout","Timeout members"],["slowmode","Set slow mode"],["announce","Post in announcement channels"]];
-function can(perm){
+// you made the server you're in: you can do anything there
+function ownsHere(){ if(!S.uid || S.mapId==="home") return false; const m=curMap(); return !!(m && !m.builtin && String(m.id||"").startsWith("s-") && m.owner===S.uid); }
+const SRV_MOD_PERMS=["manageMessages","timeout","slowmode","announce"];
+function canTimeoutUser(uid){
+  if(!can("timeout") || uid===S.ownerUid || uid===S.uid || String(uid).startsWith("bot:")) return false;
+  if(!siteCan("timeout") && !ownsHere() && modHere()){ const m=curMap(); if(uid===m.owner || isSrvMod(m,uid)) return false; }
+  if(!siteCan("timeout") && ownsHere() && uid===curMap().owner) return false;
+  return true;
+}
+const isSrvMod = (m,uid) => !!(m && Array.isArray(m.smods) && m.smods.includes(uid));
+function modHere(){ if(!S.uid || S.mapId==="home") return false; const m=curMap(); return !!(m && !m.builtin && String(m.id||"").startsWith("s-") && isSrvMod(m,S.uid)); }
+function siteCan(perm){
   if(S.isOwner || (S.uid && S.uid===S.ownerUid)) return true;
+  const ids=((S.roles||{}).members||{})[S.uid]||[];
+  return ((S.roles||{}).list||[]).some(r=>ids.includes(r.id) && r.perms && r.perms[perm]);
+}
+function can(perm){
+  if(S.isOwner || (S.uid && S.uid===S.ownerUid) || ownsHere() || (modHere() && SRV_MOD_PERMS.includes(perm))) return true;
   const ids=((S.roles||{}).members||{})[S.uid]||[];
   return ((S.roles||{}).list||[]).some(r=>ids.includes(r.id) && r.perms && r.perms[perm]);
 }
@@ -7083,9 +7303,20 @@ async function saveRoles(next){
   Object.entries(next.members||{}).forEach(([u,ids])=>{ const l=(ids||[]).filter(i=>valid.has(i)); if(l.length) clean.members[u]=l; });
   await store.set("meta/roles", clean); S.roles=clean;
 }
-const isTimedOut = (uid=S.uid) => !!uid && uid!==S.ownerUid && (+((S.timeouts||{})[uid])||0)>Date.now();
+const srvMuteUntil = (uid=S.uid) => { if(S.mapId==="home") return 0; const m=curMap(); if(!m || m.builtin || m.owner===uid) return 0; return +((m.smute||{})[uid])||0; };
+const isTimedOut = (uid=S.uid) => !!uid && ((uid!==S.ownerUid && (+((S.timeouts||{})[uid])||0)>Date.now()) || srvMuteUntil(uid)>Date.now());
+const timeoutUntil = (uid=S.uid) => Math.max(+((S.timeouts||{})[uid])||0, srvMuteUntil(uid));
 async function setTimeoutFor(uid, ms){
   if(!can("timeout") || uid===S.ownerUid) return;
+  if(!siteCan("timeout") && (ownsHere() || modHere())){
+    const m=curMap(), now=Date.now(), o={};
+    if(!ownsHere() && (uid===m.owner || isSrvMod(m,uid))){ toast("Mods can't time out the owner or other mods."); return; }
+    Object.entries(m.smute||{}).forEach(([u,t])=>{ if(+t>now) o[u]=+t; });
+    if(ms>0) o[uid]=now+ms; else delete o[uid];
+    try{ await api.updateServer(m.docId,{smute:o}); m.smute=o; if(!ON_SITE()) modLogLocal(m.id,{act:ms>0?"timeout":"untimeout",who:uid,text:ms>0?Math.round(ms/60000)+" min":""}); toast(ms>0?`${dn(uid)} is timed out in ${m.name} for ${fmtDur(ms)}`:`${dn(uid)}'s timeout was removed`); renderAll(); }
+    catch(e){ toast("Couldn't save the timeout."); }
+    return;
+  }
   const now=Date.now(), o={};
   Object.entries(S.timeouts||{}).forEach(([u,t])=>{ if(+t>now) o[u]=+t; });
   if(ms>0) o[uid]=now+ms; else delete o[uid];
@@ -7095,17 +7326,18 @@ async function setTimeoutFor(uid, ms){
 const fmtDur = ms => ms>=86400000?Math.round(ms/86400000)+" day"+(ms>=172800000?"s":""):ms>=3600000?Math.round(ms/3600000)+" hour"+(ms>=7200000?"s":""):Math.round(ms/60000)+" minute"+(ms>=120000?"s":"");
 function openTimeoutMenu(uid){
   if(!can("timeout") || uid===S.ownerUid || uid===S.uid) return;
+  if(!siteCan("timeout") && modHere() && !ownsHere() && (uid===curMap().owner || isSrvMod(curMap(),uid))) return;
   const on=isTimedOut(uid);
   openModal(`<div class="card" role="dialog" aria-modal="true" aria-labelledby="toTitle" style="width:min(420px,100%)">
     <div class="row"><h2 id="toTitle">⏳ Timeout ${esc(dn(uid))}</h2><button class="icon-btn" data-close aria-label="Close">✕</button></div>
-    <p class="note" style="text-align:left;margin:0">${on?`Timed out until ${fmtTime(S.timeouts[uid])}${fmtDay(S.timeouts[uid])==="Today"?"":" "+fmtDay(S.timeouts[uid])}. `:""}A timed-out gorilla can still read, but can't post, react, vote or talk in voice rooms.</p>
+    <p class="note" style="text-align:left;margin:0">${on?`Timed out until ${fmtTime(timeoutUntil(uid))}${fmtDay(timeoutUntil(uid))==="Today"?"":" "+fmtDay(timeoutUntil(uid))}. `:""}${!siteCan("timeout")&&(ownsHere()||modHere())?`This only counts in ${esc(curMap().name)}. They can still read, but can't post here.`:"A timed-out gorilla can still read, but can't post, react, vote or talk in voice rooms."}</p>
     <div class="to-grid">${[[60000,"1 min"],[300000,"5 min"],[600000,"10 min"],[3600000,"1 hour"],[86400000,"1 day"],[604800000,"1 week"]].map(([ms,l])=>`<button type="button" class="btn" data-to="${ms}">${l}</button>`).join("")}</div>
     ${on?`<button type="button" class="btn primary" data-to="0">Remove timeout</button>`:""}
   </div>`);
   $("modal").querySelector(".card").onclick=e=>{ const b=e.target.closest("[data-to]"); if(b){ closeModal(); setTimeoutFor(uid, +b.dataset.to); } };
 }
 const slowKey = k => k.replace(/\./g,"~");
-const slowFor = k => +((S.slow||{})[slowKey(k)])||0;
+const slowFor = k => { let v=+((S.slow||{})[slowKey(k)])||0; if(k.startsWith("s-")){ const i=k.indexOf("."), m=allMaps().find(x=>x.id===k.slice(0,i)); if(m) v=Math.max(v, +((m.sslow||{})[k.slice(i+1)])||0); } return v; };
 function openSlowMenu(anchor){
   if(!can("slowmode")) return;
   const k=key(), cur=slowFor(k), menu=$("ctxMenu");
@@ -7115,19 +7347,23 @@ function openSlowMenu(anchor){
   menu.style.left=Math.max(8,Math.min(innerWidth-w-8,r.right-w))+"px"; menu.style.top=(r.bottom+4)+"px";
   menu.onclick=async e=>{
     const b=e.target.closest("[data-slow]"); if(!b) return; menu.hidden=true;
-    const v=+b.dataset.slow, o=Object.assign({},S.slow||{}); if(v) o[slowKey(k)]=v; else delete o[slowKey(k)];
+    const v=+b.dataset.slow;
+    if(!siteCan("slowmode") && (ownsHere() || modHere())){ const m=curMap(), o=Object.assign({}, m.sslow||{}); if(v) o[S.chan]=v; else delete o[S.chan];
+      try{ await api.updateServer(m.docId,{sslow:o}); m.sslow=o; renderTop(); renderComposeBits(); toast(v?`Slow mode on in #${S.chan}`:"Slow mode off"); }catch(err){ toast("Couldn't change slow mode."); } return; }
+    const o=Object.assign({},S.slow||{}); if(v) o[slowKey(k)]=v; else delete o[slowKey(k)];
     try{ await store.set("mod/slow", o); S.slow=o; renderTop(); renderComposeBits(); toast(v?`⏱ Slow mode on: one message every ${v<60?v+" seconds":v/60+" minute"+(v>60?"s":"")}`:"Slow mode off"); }catch(err){ toast("Couldn't change slow mode."); }
   };
 }
 function slowWait(k){
   const sl=slowFor(k); if(!sl || can("slowmode")) return 0;
+  if(k.startsWith("s-")){ const m=allMaps().find(x=>x.id===k.slice(0,k.indexOf("."))); if(m && (m.owner===S.uid || isSrvMod(m,S.uid))) return 0; }
   const lastMine=Math.max(S.lastSent[k]||0, ...S.msgs.filter(x=>x.uid===S.uid).map(x=>x.ts||0));
   return Math.max(0, lastMine+sl*1000-Date.now());
 }
 function postBlockReason(){
   if(S.banned) return "⛔ You've been banned from posting on Gorilla Yapps by the owner.";
   if(S.readonly) return "You can read along, but posting needs permission. Ask a mod or the owner for help.";
-  if(isTimedOut()) return `⏳ You're timed out until ${fmtTime(S.timeouts[S.uid])}. You can still read.`;
+  if(isTimedOut()) return `⏳ You're timed out${srvMuteUntil()>Date.now()?" in this server":""} until ${fmtTime(timeoutUntil())}. You can still read.`;
   if(S.mapId!=="home"){
     const c=curMap().chans.find(x=>x.id===S.chan);
     if(c && c.rules) return "📜 #rules is read-only.";
@@ -7540,8 +7776,15 @@ function popoutExtras(uid){
       ? list.map(r=>`<button type="button" class="role-chip ${rs.includes(r)?"on":""}" style="--rc:${esc(r.color)}" data-proletog="${esc(r.id)}" title="${rs.includes(r)?"Take away":"Give"} ${esc(r.name)}">${rs.includes(r)?"✓ ":"＋ "}${esc(r.name)}</button>`).join("")
       : rs.map(r=>`<span class="role-chip on" style="--rc:${esc(r.color)}">${esc(r.name)}</span>`).join("")}</div></div>`;
   }
-  if(isTimedOut(uid)) h+=`<div class="po-sec to-sec"><h4>⏳ Timed out</h4><p>until ${fmtTime(S.timeouts[uid])}</p></div>`;
-  if(!me && can("timeout") && uid!==S.ownerUid) h+=`<button type="button" class="btn" id="poTimeout">⏳ ${isTimedOut(uid)?"Change timeout":"Timeout"}</button>`;
+  if(isTimedOut(uid)) h+=`<div class="po-sec to-sec"><h4>⏳ Timed out</h4><p>until ${fmtTime(timeoutUntil(uid))}</p></div>`;
+  { const sm=curMap();
+    if(!me && sm && !sm.builtin && String(sm.id||"").startsWith("s-") && uid!==sm.owner && !uid.startsWith("bot:") && inServer(sm,uid)){
+      const iOwn=sm.owner===S.uid, iMod=isSrvMod(sm,S.uid), theyMod=isSrvMod(sm,uid), btns=[];
+      if(iOwn) btns.push(`<button type="button" class="btn" id="poSrvMod">${theyMod?"Remove server mod":"Make server mod"}</button>`);
+      if(iOwn || (iMod && !theyMod)){ if(sm.private) btns.push(`<button type="button" class="btn" id="poKick">Kick from server</button>`); btns.push(`<button type="button" class="danger-btn" id="poBan">Ban from server</button>`); }
+      if(btns.length) h+=`<div class="po-sec po-srv"><h4>${esc(sm.name)}</h4><div class="po-srv-btns">${btns.join("")}</div></div>`;
+    } }
+  if(!me && canTimeoutUser(uid)) h+=`<button type="button" class="btn" id="poTimeout">⏳ ${isTimedOut(uid)?"Change timeout":"Timeout"}</button>`;
   return h;
 }
 
@@ -7756,6 +7999,12 @@ function openPopout(uid, anchor){
   if($("poFriend")) $("poFriend").onclick=async()=>{ await toggleFriend(uid); openPopout(uid,anchor); };
   if($("poDecline")) $("poDecline").onclick=async()=>{ await declineFriend(uid); openPopout(uid,anchor); };
   if($("poTimeout")) $("poTimeout").onclick=()=>{ pop.hidden=true; openTimeoutMenu(uid); };
+  if($("poSrvMod")) $("poSrvMod").onclick=async()=>{ const m=curMap(), on=isSrvMod(m,uid), next=on?(m.smods||[]).filter(u=>u!==uid):[...new Set((m.smods||[]).concat(uid))];
+    try{ await api.updateServer(m.docId,{smods:next}); m.smods=next; pop.hidden=true; renderTroop(); toast(on?dn(uid)+" isn't a server mod anymore":dn(uid)+" is now a server mod"); }catch(e){ toast("Couldn't change that."); } };
+  if($("poKick")) $("poKick").onclick=async e=>{ const b=e.currentTarget; if(b.dataset.armed!=="1"){ b.dataset.armed="1"; b.textContent="Tap again to kick"; return; }
+    const m=curMap(); try{ await api.updateServer(m.docId,{members:(m.members||[]).filter(u=>u!==uid)}); pop.hidden=true; if(!ON_SITE()) modLogLocal(m.id,{act:"kick",who:uid}); toast(dn(uid)+" was kicked from "+m.name); }catch(err){ toast(err.message||"Couldn't kick them."); } };
+  if($("poBan")) $("poBan").onclick=async e=>{ const b=e.currentTarget; if(b.dataset.armed!=="1"){ b.dataset.armed="1"; b.textContent="Tap again to ban"; return; }
+    const m=curMap(); try{ await api.updateServer(m.docId,{bans:[...new Set((m.bans||[]).concat(uid))], members:(m.members||[]).filter(u=>u!==uid)}); pop.hidden=true; if(!ON_SITE()) modLogLocal(m.id,{act:"ban",who:uid}); toast(dn(uid)+" was banned from "+m.name); }catch(err){ toast(err.message||"Couldn't ban them."); } };
   pop.querySelectorAll("[data-proletog]").forEach(b=>b.onclick=async()=>{
     const rid=b.dataset.proletog, next=JSON.parse(JSON.stringify(S.roles||{list:[],members:{}}));
     const l=next.members[uid]||[]; next.members[uid]=l.includes(rid)?l.filter(x=>x!==rid):l.concat(rid);
@@ -7788,7 +8037,7 @@ function openMsgMenu(id, x, y){
     ${!mine&&!m.uid.startsWith("bot:")||S.mode==="demo"&&!mine?`<button data-cact="dm">💬 Message ${esc(dn(m.uid))}</button>`:""}
     <button data-cact="thread">🧵 Open thread</button>
     ${!mine?`<button data-cact="report">🚩 Report message</button>`:""}
-    ${!mine&&can("timeout")&&m.uid!==S.ownerUid?`<button data-cact="timeout">⏳ Timeout ${esc(dn(m.uid))}</button>`:""}
+    ${!mine&&canTimeoutUser(m.uid)?`<button data-cact="timeout">⏳ Timeout ${esc(dn(m.uid))}</button>`:""}
     ${mine||can("manageMessages")?`<hr><button data-cact="del" class="danger">🗑 Delete message</button>`:""}`;
   iconizeMenu(menu);
   menu.hidden=false;
@@ -7845,7 +8094,7 @@ function openServerMenu(anchor){
   const custom=mine?`<button data-sact="emoji">😀 Custom emojis</button><button data-sact="stickers">🖼️ Stickers</button><button data-sact="sounds">🔊 Soundboard sounds</button>`:"";
   const sec=(h,x)=>x?`<hr><div class="menu-h">${h}</div>${x}`:"";
   menu.innerHTML=`<button data-sact="invite" class="menu-invite">👋 Invite friends</button>${sec("Play",play)}${sec("You",you)}${sec("Manage",manage)}${sec("Safety",safety)}${sec("Customize",custom)}
-    ${m.private && m.owner!==S.uid?`<hr><button data-sact="leave" class="danger">🚪 Leave server</button>`:""}${srv && !m.private && m.owner!==S.uid && !S.isOwner?`<hr><button data-sact="leavepub" class="danger">🚪 Leave server</button>`:""}`;
+    ${m.private && m.owner!==S.uid?`<hr><button data-sact="leave" class="danger">🚪 Leave server</button>`:""}${srv && !m.private && m.owner!==S.uid?`<hr><button data-sact="leavepub" class="danger">🚪 Leave server</button>`:""}`;
   iconizeMenu(menu);
   menu.hidden=false;
   const r=anchor.getBoundingClientRect();
@@ -7987,7 +8236,9 @@ function openUserSettings(tab){
       <label class="set-slider"><b>Talking speed (what you hear)</b><input type="range" id="setRate" min="0.7" max="1.5" step="0.05" value="${+local.voiceRate||1.05}"></label>
       <div class="set-row"><span><b>Test it</b><small>Hear your own voice</small></span><button class="btn" id="setTest">▶ Ooga booga</button></div></div>
       <div class="set-group"><div class="set-row"><span><b>Microphone</b><small>Pick which mic to use</small></span><select id="setMicPick" class="mic-pick"><option value="">Default mic</option></select></div>
-      <label class="set-toggle"><span><b>Noise suppression</b><small>Cuts out background noise like fans and keyboards</small></span><input type="checkbox" id="setNS" ${local.noNS?"":"checked"}><i aria-hidden="true"></i></label></div>
+      <label class="set-toggle"><span><b>Noise suppression</b><small>Cuts out background noise like fans and keyboards</small></span><input type="checkbox" id="setNS" ${local.noNS?"":"checked"}><i aria-hidden="true"></i></label>
+      <label class="set-toggle"><span><b>Push to talk</b><small>Your mic only turns on while you hold a key, or the Hold to talk button on a phone</small></span><input type="checkbox" id="setPtt" ${local.ptt?"checked":""}><i aria-hidden="true"></i></label>
+      ${local.ptt?`<div class="set-row"><span><b>Push to talk key</b><small>Click, then press the key you want to hold</small></span><button type="button" class="btn" id="setPttKey">${esc(pttKeyName(pttKey()))}</button></div>`:""}</div>
       <p class="note" style="text-align:left">Join a voice channel to talk with your microphone, turn on your camera, or share your screen. Your browser asks for permission the first time. You can also type to talk: everyone in the room hears your typed lines in this voice.</p>`; } break;
     case "appearance": body=`<h2>Appearance</h2><div class="set-group">
       <div class="set-row"><span><b>Theme</b><small>Dark gray, pastel day sky, or night jungle</small></span><div class="seg"><button type="button" data-skypick="dark" aria-pressed="${local.sky==="dark"}">🌑 Dark</button><button type="button" data-skypick="day" aria-pressed="${local.sky!=="night"&&local.sky!=="dark"}">☀️ Day</button><button type="button" data-skypick="night" aria-pressed="${local.sky==="night"}">🌙 Night</button></div></div>
@@ -8062,6 +8313,12 @@ function openUserSettings(tab){
     else setTimeout(()=>{ try{ const n=new Notification("Gorilla Yapps",{body:"Notifications work!", tag:"gy-test", icon:"/icon-192.png"}); n.onclick=()=>{ try{ window.gyDesktop && window.gyDesktop.show(); }catch(e){} window.focus(); n.close(); }; }catch(e){} }, 4000);
     setTimeout(()=>{ if(b.isConnected) b.disabled=false; }, 5000);
   };
+  if($("setPtt")) $("setPtt").onchange=e=>{ local.ptt=e.target.checked; saveLocal();
+    if(!local.ptt && typeof V!=="undefined" && V && V.mic && S.vc && !V.micOn){ V.micOn=true; try{ V.mic.getAudioTracks().forEach(t=>t.enabled=true); }catch(x){} try{ syncPresence(); }catch(x){} }
+    toast(local.ptt?"Push to talk is on":"Push to talk is off"); openUserSettings("voice"); };
+  if($("setPttKey")) $("setPttKey").onclick=e=>{ const b=e.currentTarget; b.textContent="Press a key…";
+    const h=ev=>{ ev.preventDefault(); ev.stopPropagation(); document.removeEventListener("keydown",h,true); if(ev.code!=="Escape"){ local.pttKey=ev.code; saveLocal(); toast("Push to talk key: "+pttKeyName(ev.code)); } openUserSettings("voice"); };
+    document.addEventListener("keydown",h,true); };
   if(S.setTab==="roles") wireRolesTab();
   if(S.setTab==="mod") wireModTab();
   S._lastTab=S.setTab;

@@ -161,12 +161,121 @@ function api(fn) {
 function needUser(auth) { if (!auth) throw new Fail(401, "auth", "Please log in again."); return auth.uid; }
 
 /* ===== lib/censor.js ===== */
-// Server-side swear filter (same list as the app), so it can't be skipped.
-const BAD_WORDS = [["fuck",0],["motherfuck",0],["shit",0],["bullshit",0],["bitch",0],["bastard",0],["asshole",0],["dumbass",1],["jackass",1],["dick",1],["cunt",0],["pussy",1],["slut",0],["whore",0],["fag",1],["faggot",0],["retard",0],["nigger",0],["nigga",0],["damn",1],["goddamn",0],["crap",1],["piss",1],["cock",1],["wtf",1],["stfu",1],["tits",1],["porn",0],["dildo",0],["kys",1]];
-const LEET = {a:"[a@4*]",e:"[e3*]",i:"[i1!*|]",o:"[o0*]",u:"[uv*]",s:"[s$5]",t:"[t7+]",g:"[g9]",l:"[l1|]",c:"[ck(]",k:"[kc]"};
-const BAD_RE = new RegExp(BAD_WORDS.map(([w,strict])=>"(?<![a-z0-9])"+w.split("").map(ch=>(LEET[ch]||ch)+"+").join("[^a-z0-9\\s]*")+(strict?"(?:s|es|ed|ing|y)?(?![a-z0-9])":"[a-z]*")).join("|"),"gi");
-const censor = t => String(t ?? "").replace(BAD_RE, "🍌🍌🍌");
-const hasBad = t => { BAD_RE.lastIndex = 0; const r = BAD_RE.test(String(t || "")); BAD_RE.lastIndex = 0; return r; };
+// Swear filter shared by the server and the app (the app has an exact copy), so it can't be skipped.
+// It looks through tricks people use to sneak words past it: look-alike letters from other alphabets,
+// fancy fonts, accents, numbers and symbols for letters (sh1t, $hit, f*ck), dots or spaces between
+// letters (f.u.c.k, f u c k), repeated letters (fuuuck), invisible characters and common misspellings.
+// mode 0 = at the start of a word (catches endings too), 1 = the whole word (plus s/ed/ing...), 2 = anywhere, even inside a longer word.
+const BAD_WORDS = [["fuck",2],["fuk",0],["fuq",0],["fck",1],["fcuk",0],["fuc",1],["shit",2],["sht",1],["shyt",0],["bitch",2],["btch",0],["biatch",0],["bich",1],
+  ["bastard",0],["ass",1],["asshole",0],["azz",1],["dumbass",1],["jackass",1],["dick",1],["dik",1],["cunt",2],["pussy",1],["slut",2],["whore",2],["hoe",1],["thot",1],
+  ["fag",1],["faggot",2],["retard",2],["nigg",2],["niga",1],["nigr",0],["damn",1],["goddamn",0],["crap",1],["piss",1],["cock",1],["cum",1],["wtf",1],["stfu",1],["gtfo",1],
+  ["tits",1],["titty",0],["boob",1],["porn",0],["dildo",2],["kys",1],["rape",1],["skank",0],["wank",0],["twat",1],["douche",0],["arse",1],["bollock",0],
+  ["spic",1],["chink",1],["kike",1],["tranny",1],["dyke",1],["coon",1],
+  ["pron",1],["nigha",1],["retrd",1],["sloot",1],["mfer",1],["mf",1],["shiet",1],["sheit",1],["nlgg",2],["niqq",2],["niqa",1],["niger",1],["nlger",1],["niqer",1],["nlgger",0],["nigr",1],["nigor",1],["nygger",0],["nyger",1],["nega",1],["negar",1],["neger",1],["negga",1],["neggr",0],["nigar",1],["nigur",1],["niggr",0],["nigah",1],["niguh",0],["nigher",1],["nikka",1],["nibba",1],["nibber",1],["negro",1],["nig",1],["nignog",0],["kneegrow",0],["kneegro",0],["neeger",0],["nicca",1],["nigka",1],["biotch",0],["beyotch",0],["biach",1],["basterd",0],["damm",1],["dayum",1],
+  ["penis",1],["peenis",0],["vagina",0],["sex",1],["horny",1],["nude",1],["asshat",0],["dumass",1],["nazi",1],["hitler",1],["heil",1],["rapist",1],["molest",0],["pedo",1],["pedophile",0],
+  ["fking",1],["fkin",1],["fkn",1],["fk",1],["fukin",1],["phuk",0],["killyourself",2],["killurself",2],["kyself",0],["bish",1],["shiz",1],["fuxk",0],["fvck",0]];
+// real words that happen to contain a bad word
+const BAD_OK = ["nigeria", "nigerian", "nigerien", "fuchsia", "kyss", "sussex", "essex", "middlesex", "unisex", "sextant", "sexton", "pedometer", "heilong", "shetland", "nudest", "denude", "nudge", "scunthorpe", "snigger", "sniggering", "retardant", "retardation", "shitake", "shiitake", "cocktail", "peacock", "hancock", "cockpit", "cockroach", "cocky", "hitchcock",
+  "niggle", "niggling", "niggard", "assassin", "bassist", "cumulative", "cucumber", "spicy", "titan", "raccoon", "cocoon", "dickens", "dickinson", "grape", "therapist", "scrap", "skyscraper", "classic", "slutty"];
+// letters from other alphabets that look like Latin ones
+const BAD_HOMO = { "а": "a", "е": "e", "ё": "e", "о": "o", "р": "p", "с": "c", "у": "y", "х": "x", "к": "k", "м": "m", "т": "t", "н": "h", "в": "b", "і": "i", "ї": "i", "ј": "j", "ѕ": "s", "ԁ": "d", "ɡ": "g", "һ": "h", "ԛ": "q", "ԝ": "w", "ү": "y", "ц": "u", "и": "u", "п": "n", "г": "r", "ф": "f",
+  "α": "a", "β": "b", "ε": "e", "η": "n", "ι": "i", "κ": "k", "ν": "v", "ο": "o", "ρ": "p", "τ": "t", "υ": "u", "χ": "x", "ω": "w", "μ": "u", "σ": "o", "ς": "c",
+  "ƒ": "f", "ս": "u", "օ": "o", "ց": "g", "ı": "i", "ł": "l", "ø": "o", "đ": "d", "ð": "d", "ħ": "h", "ŧ": "t", "ß": "ss", "æ": "ae", "œ": "oe", "ɑ": "a", "ʋ": "u", "ɪ": "i", "ᴜ": "u", "ᴄ": "c", "ᴋ": "k", "ꜱ": "s", "ʜ": "h", "ᴛ": "t", "ʙ": "b" };
+// numbers and symbols used as letters
+const BAD_LEET = { "0": "o", "1": "i", "!": "i", "|": "i", "3": "e", "€": "e", "4": "a", "@": "a", "5": "s", "$": "s", "§": "s", "7": "t", "+": "t", "9": "g", "8": "b", "(": "c", "¢": "c", "¡": "i", "×": "x" };
+const BAD_ZW = /[­͏؜ᅟᅠ឴឵᠋-᠏​-‏‪-‮⁠-⁯ㅤ︀-️﻿ﾠ]/;
+const BAD_CLS = { a: "[a*]", e: "[e*]", i: "[i*y]", o: "[o*]", u: "[uvx*]", l: "[li]", c: "[ckqx]", k: "[kcq]", s: "[sz]", z: "[zs]" };
+const badPart = ch => (ch === "f" ? "(?:f|ph)" : (BAD_CLS[ch] || ch)) + "+";
+const BAD_RE = new RegExp(BAD_WORDS.map(([w, mode]) => (mode === 2 ? "" : "(?<![a-z])") + w.split("").map(badPart).join("[^a-z\\s]{0,3}") +
+  (mode === 1 ? "(?:s|es|ed|d|er|ers|ing|in|y|z)?(?![a-z])" : "[a-z]*")).join("|"), "g");
+
+// a few words are also caught when spaces are put inside them ("fu ck")
+const BAD_RE_SP = new RegExp(["fuck", "nigg", "faggot", "killyourself", "killurself", "kneegrow"].map(w => w.split("").map(badPart).join("[^a-z]{0,3}")).join("|"), "g");
+// words people split with a space ("sh it", "bi tch"): pieces joined back together must be the whole bad word
+const BAD_JOIN_SKIP = ["ass", "cum", "hoe", "sex", "penis", "dam", "damn", "crap", "piss", "tits", "boob", "arse", "coon", "spic", "dyke", "fk", "mf", "heil", "nude", "pedo", "azz"];
+const BAD_WHOLE = new RegExp("^(?:" + BAD_WORDS.filter(([w]) => !BAD_JOIN_SKIP.includes(w)).map(([w]) => w.split("").map(badPart).join("") + "(?:s|es|ed|er|ers|ing|in|y|z)?").join("|") + ")$");
+// Makes a plain lowercase copy of the text, remembering where each letter came from.
+function badNorm(t) {
+  const out = [], map = [];
+  let i = 0;
+  for (const ch of String(t)) {
+    const at = i; i += ch.length;
+    if (BAD_ZW.test(ch)) continue;
+    const cp = ch.codePointAt(0);
+    let c;
+    if (cp >= 0x1f1e6 && cp <= 0x1f1ff) c = String.fromCharCode(97 + cp - 0x1f1e6); // 🇫 🇺 letters
+    else if (cp >= 0x1f130 && cp <= 0x1f189 && (cp - 0x1f130) % 32 < 26) c = String.fromCharCode(97 + (cp - 0x1f130) % 32); // 🅵 🄵 🅕 boxed letters
+    else {
+      c = ch.normalize("NFKD").replace(/[̀-ͯ⃐-⃿]/g, "").toLowerCase();
+      if (!c) continue;
+      c = [...c].map(x => BAD_HOMO[x] || BAD_LEET[x] || x).join("");
+    }
+    for (const x of c) { const code = x.charCodeAt(0); out.push(x.length === 1 && code < 128 ? x : code >= 0xd800 && code <= 0xdfff ? "#" : x.length === 1 ? x : "#"); map.push([at, ch.length]); }
+  }
+  // join single letters split up by spaces or symbols: "f u c k", "s-h-i-t"
+  const s = out.join(""), keep = new Array(out.length).fill(true);
+  const re = /(?:^|[^a-z*])([a-z*](?:[^a-z*\n]{1,3}[a-z*]){2,})(?![a-z*])/g;
+  let m;
+  while ((m = re.exec(s))) {
+    const start = m.index + m[0].length - m[1].length;
+    for (let k = start; k < start + m[1].length; k++) if (!/[a-z*]/.test(s[k])) keep[k] = false;
+    re.lastIndex = start + m[1].length;
+  }
+  const o2 = [], m2 = [];
+  out.forEach((x, k) => { if (keep[k]) { o2.push(x); m2.push(map[k]); } });
+  return { s: o2.join(""), map: m2 };
+}
+function badHits(t) {
+  const { s, map } = badNorm(t), hits = [];
+  BAD_RE.lastIndex = 0;
+  let m;
+  while ((m = BAD_RE.exec(s))) {
+    if (!m[0]) { BAD_RE.lastIndex++; continue; }
+    let a = m.index, b = m.index + m[0].length;
+    while (a > 0 && /[a-z]/.test(s[a - 1])) a--;
+    let e = b; while (e < s.length && /[a-z]/.test(s[e])) e++;
+    const word = s.slice(a, e);
+    if (BAD_OK.some(w => word.includes(w))) continue;
+    const from = map[m.index][0], last = map[b - 1];
+    hits.push([from, last[0] + last[1]]);
+  }
+  // pieces split by spaces: try joining 2 or 3 short neighbours
+  const toks = []; { const tr = /[a-z*]+/g; let t; while ((t = tr.exec(s))) toks.push([t.index, t.index + t[0].length, t[0]]); }
+  for (let k = 0; k < toks.length; k++) {
+    for (let n = 2; n <= 3 && k + n <= toks.length; n++) {
+      const part = toks.slice(k, k + n);
+      if (part.some(p => p[2].length > 5) || !part.some(p => p[2].length <= 3)) continue;
+      if (part.some((p, q) => q && !/^\s{1,2}$/.test(s.slice(part[q - 1][1], p[0])))) continue;
+      const joined = part.map(p => p[2]).join("");
+      if (!BAD_WHOLE.test(joined) || BAD_OK.some(w => joined.includes(w))) continue;
+      const last = map[part[n - 1][1] - 1];
+      hits.push([map[part[0][0]][0], last[0] + last[1]]);
+    }
+  }
+  // second look with all spaces taken out
+  const sp = [], spMap = [];
+  for (let k = 0; k < s.length; k++) if (!/\s/.test(s[k])) { sp.push(s[k]); spMap.push(map[k]); }
+  const s3 = sp.join("");
+  BAD_RE_SP.lastIndex = 0;
+  while ((m = BAD_RE_SP.exec(s3))) {
+    if (!m[0]) { BAD_RE_SP.lastIndex++; continue; }
+    let a = m.index, e = m.index + m[0].length;
+    while (a > 0 && /[a-z]/.test(s3[a - 1])) a--;
+    while (e < s3.length && /[a-z]/.test(s3[e])) e++;
+    if (BAD_OK.some(w => s3.slice(a, e).includes(w))) continue;
+    const from = spMap[m.index][0], last = spMap[m.index + m[0].length - 1];
+    hits.push([from, last[0] + last[1]]);
+  }
+  return hits;
+}
+const censor = t => {
+  const str = String(t ?? ""); if (!str) return str;
+  const hits = badHits(str); if (!hits.length) return str;
+  let out = "", at = 0;
+  for (const [a, b] of hits.sort((x, y) => x[0] - y[0])) { if (a < at) { at = Math.max(at, b); continue; } out += str.slice(at, a) + "🍌🍌🍌"; at = b; }
+  return out + str.slice(at);
+};
+const hasBad = t => badHits(String(t || "")).length > 0;
 
 /* ===== lib/totp.js ===== */
 // Checks 6-digit authenticator codes (two-step login) on the server.
@@ -257,7 +366,7 @@ function vapidHeader(endpoint, keys, subject) {
 
 async function sendOne(sub, payload, keys, subject) {
   const body = encryptPush(JSON.stringify(payload), sub.keys.p256dh, sub.keys.auth);
-  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 3500);
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 2500);
   try {
     const r = await fetch(sub.endpoint, { method: "POST", signal: ctl.signal, headers: {
       TTL: "86400", Urgency: "high", Topic: String(payload.tag || "gy").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 32) || "gy",
@@ -764,6 +873,7 @@ async function chanInfo(ctx, key) {
   const cfg = await ctx.doc("mapcfg/" + mapId);
   return { mapId, chan, builtin: true, cfg, ann: !!(BUILTIN_FLAGS[chan] || {}).ann, rules: !!(BUILTIN_FLAGS[chan] || {}).rules, exists: true };
 }
+const isSrvMod = (srv, uid) => !!(srv && Array.isArray(srv.smods) && srv.smods.includes(uid));
 async function serverVisible(ctx, s) {
   if (!s) return false;
   if (s.owner === ctx.uid || await ctx.isOwner()) return true;
@@ -775,7 +885,7 @@ async function canReadChannel(ctx, key) {
   if (ci.server) {
     if (!(await serverVisible(ctx, ci.server))) return false;
     if (!ci.see) return true;
-    if (ci.server.owner === ctx.uid || await ctx.isOwner() || await ctx.can("manageMessages")) return true;
+    if (ci.server.owner === ctx.uid || isSrvMod(ci.server, ctx.uid) || await ctx.isOwner() || await ctx.can("manageMessages")) return true;
     if (ci.see.startsWith("tag:")) { const p = await ctx.doc("profiles/" + ctx.uid); const tags = p && p.srvTags && p.srvTags[ci.mapId.slice(2)]; return Array.isArray(tags) && tags.includes(ci.see.slice(4)); }
     return false;
   }
@@ -837,7 +947,7 @@ async function readable(ctx, path, data) {
     case "reports": return (seg[1] === ctx.uid || await ctx.isOwner()) ? data : null;
     case "modlog": {
       if (seg[1] === "global") return (await ctx.isOwner()) || (await ctx.can("manageMessages")) || (await ctx.can("timeout")) ? data : null;
-      if (String(seg[1]).startsWith("s-")) { const srv = await ctx.server(seg[1].slice(2)); return srv && (srv.owner === ctx.uid || await ctx.isOwner()) ? data : null; }
+      if (String(seg[1]).startsWith("s-")) { const srv = await ctx.server(seg[1].slice(2)); return srv && (srv.owner === ctx.uid || isSrvMod(srv, ctx.uid) || await ctx.isOwner()) ? data : null; }
       return null;
     }
     case "data": return seg[2] === ctx.uid ? data : null;
@@ -858,20 +968,31 @@ async function canListCollection(ctx, colPath) {
 }
 
 
+/* ---------- pictures that must not expire ---------- */
+// Uploaded pictures are deleted after 60 days unless something keeps them (profile pictures, banners, server art, stickers).
+function keepImgs(extra, ...imgs) {
+  const ids = new Set();
+  for (const m of imgs) if (m && typeof m === "object") for (const id of [m.id, m.still]) if (/^[0-9a-f]{32}$/.test(id || "")) ids.add(id);
+  for (const id of ids) extra.push({ redis: ["PERSIST", "img:" + id] });
+}
 /* ---------- phone / computer notifications ---------- */
 function pushPreview(m) { return m.text ? censor(str(m.text, 140)) : m.img ? "Sent a picture" : m.sticker ? "Sent a sticker" : m.voice ? "Sent a voice message" : m.poll ? "Made a poll: " + censor(str(m.poll.q, 80)) : "Sent a message"; }
 async function authorName(ctx, uid) { const p = await ctx.doc("profiles/" + uid); return str((p && (p.display || p.name)) || "Someone", 32); }
-function addPush(ctx, to, payload) { (ctx.pushes = ctx.pushes || []).push({ uid: to, payload }); }
+async function addPush(ctx, to, payload) {
+  // at most one notification every 3 seconds from one person to another, so nobody can spam someone's phone
+  if (!(await cmd("SET", "prl:" + ctx.uid + ":" + to + ":" + String(payload.tag || "").slice(0, 120), "1", "EX", 3, "NX"))) return;
+  (ctx.pushes = ctx.pushes || []).push({ uid: to, payload });
+}
 async function queueMsgPush(ctx, top, key, m, uid) {
   const name = await authorName(ctx, uid), k = top === "dm" ? "dm~" + key : "gdm~" + key;
   const base = { body: pushPreview(m), tag: k, url: "/?go=" + encodeURIComponent(k) };
   if (top === "dm") {
     const other = key.split("~").find(x => x !== uid);
-    if (other) addPush(ctx, other, Object.assign({ title: name }, base));
+    if (other) await addPush(ctx, other, Object.assign({ title: name }, base));
   } else {
     const g = await ctx.group(key); if (!g) return;
     const gname = str(g.name, 32) || "your group";
-    (g.members || []).filter(u => u !== uid).slice(0, 6).forEach(u => addPush(ctx, u, Object.assign({ title: name + " in " + gname }, base)));
+    for (const u of (g.members || []).filter(u => u !== uid).slice(0, 6)) await addPush(ctx, u, Object.assign({ title: name + " in " + gname }, base));
   }
 }
 async function queuePingPush(ctx, to, item, uid) {
@@ -881,7 +1002,7 @@ async function queuePingPush(ctx, to, item, uid) {
   const chanKey = k.startsWith("th~") ? k.slice(3).split("~")[0] : k;
   if (!(await canReadChannel(makeCtx(to), chanKey))) return;
   const name = await authorName(ctx, uid), ch = chanKey.split(".").slice(1).join(".") || "chat";
-  addPush(ctx, to, { title: name + (item.kind === "reply" ? " replied in #" : " pinged you in #") + ch, body: item.text || "", tag: k, url: "/?go=" + encodeURIComponent(k) });
+  await addPush(ctx, to, { title: name + (item.kind === "reply" ? " replied in #" : " pinged you in #") + ch, body: item.text || "", tag: k, url: "/?go=" + encodeURIComponent(k) });
 }
 /* ---------- helper bots ---------- */
 function serverBots(srv) { return srv ? (Array.isArray(srv.bots) ? srv.bots.filter(b => BOT_IDS.includes(b)) : DEFAULT_BOTS.slice()) : DEFAULT_BOTS.slice(); }
@@ -903,6 +1024,7 @@ async function modLogAdd(ctx, extra, scope, entry) {
   ctx.prime(path, next); if (i > -1) extra.splice(i, 1); extra.push({ path, data: next });
 }
 const GAMES = ["gtag", "amongus", "minecraft", "roblox", "fortnite", "capuchin", "animalco", "recroom", "beatsaber", "other"];
+const TESTER_UNTIL = Date.UTC(2026, 11, 1); // accounts made before Dec 1, 2026 get the Early tester badge
 const SERVER_BGS = ["pines","lava","forest","canopy","mountains","canyon","caves","beach","clouds","city","basement","m-lava","m-stars","m-rain","m-forest","m-clouds","m-fireflies"];
 const SERVER_CATS = ["infection", "casual", "comp", "hunt", "fanart", "hangout", "cosmetics", "other"];
 function botMsg(key, bot, text, ts) { return { path: "ch/" + key + "/m/" + randomId(20), data: { uid: "bot:" + bot, ts, text: String(text).slice(0, 1500), reacts: {}, bot: 1 } }; }
@@ -1046,6 +1168,7 @@ async function checkWrite(ctx, op, path, before, incoming) {
         const list = Array.isArray(after.list) ? after.list : [];
         if (list.length > 20) deny("Up to 20 stickers per server.");
         after = { list: list.map(x => ({ name: str(x && x.name, 18), by: str(x && x.by, 80), img: x && x.img && HEX.test(x.img.id || "") ? { id: x.img.id, still: HEX.test(x.img.still || "") ? x.img.still : x.img.id, gif: !!x.img.gif, anim: !!x.img.anim, ts: +x.img.ts || Date.now() } : null })).filter(x => x.img && /^[a-z0-9_]{2,18}$/.test(x.name) && !hasBad(x.name)) };
+        keepImgs(extra, ...after.list.map(x => x.img));
       }
       break;
     }
@@ -1065,12 +1188,22 @@ async function checkWrite(ctx, op, path, before, incoming) {
         return { after, extra }; // the owner taking down someone's picture
       }
       if (seg[1] !== uid && !(op === "delete" && owner)) deny("You can only change your own profile.");
+      // Early tester badge: everyone whose account was made before the test ends. Nobody can give it to themselves later.
+      if (after) {
+        if (before && before.tester) after.tester = 1;
+        else {
+          delete after.tester;
+          let created = 0; try { created = +(JSON.parse((await cmd("GET", "login:" + uid)) || "{}").created) || 0; } catch (e) {}
+          if (created && created < TESTER_UNTIL) after.tester = 1;
+        }
+      }
       if (after) for (const k of ["avatar", "banner"]) {
         const m = after[k];
         if (m == null) continue;
         if (typeof m !== "object" || !/^[0-9a-f]{32}$/.test(m.id || "") || (m.still && !/^[0-9a-f]{32}$/.test(m.still))) deny("That picture isn't valid.");
         after[k] = { id: m.id, still: m.still || m.id, gif: !!m.gif, anim: !!m.anim, ts: +m.ts || Date.now() };
       }
+      if (after && (!before || JSON.stringify([before.avatar, before.banner]) !== JSON.stringify([after.avatar, after.banner]) || !before.imgKept)) { keepImgs(extra, after.avatar, after.banner); after.imgKept = 1; }
       if (after && after.activity != null) {
         const a = after.activity;
         if (!a || typeof a !== "object" || !["playing", "listening", "watching", "building", "chilling"].includes(a.type) || !str(a.text, 40).trim()) after.activity = null;
@@ -1151,7 +1284,7 @@ async function checkWrite(ctx, op, path, before, incoming) {
       if (after && after.theme != null && !(Array.isArray(after.theme) && after.theme.length === 2 && after.theme.every(c => /^#[0-9a-f]{6}$/i.test(c)))) delete after.theme;
       if (after) {
         if (!NAME_RE.test(after.name || "")) deny("Usernames need 3 to 16 letters, numbers or underscores.");
-        if (hasBad(after.name) || hasBad(after.display) || hasBad(after.status) || hasBad(after.bio)) deny("Something in your profile has a word we don't allow.");
+        if (["name", "display", "status", "bio"].some(f => (!before || before[f] !== after[f]) && hasBad(after[f]))) deny("Something in your profile has a word we don't allow.");
         after.display = str(after.display, 32); after.status = str(after.status, 40); after.bio = str(after.bio, 160);
         after.nameLower = after.name.toLowerCase();
         const holder = await cmd("GET", "name:" + after.nameLower);
@@ -1165,8 +1298,25 @@ async function checkWrite(ctx, op, path, before, incoming) {
       if (!before) {
         if (!after || after.owner !== uid) deny("New servers must belong to you.");
         if (!str(after.name, 32) || hasBad(after.name)) deny("Pick a server name without bad words.");
+        after.members = []; // nobody gets put in a new server; people join with a link, code or Find a server
       } else if (before.owner === uid || owner) {
         if (after && after.owner !== before.owner) deny("The server owner can't be changed.");
+        // the owner can remove people but can't add anyone without them joining
+        if (after) { const had = new Set(before.members || []); after.members = [...new Set(Array.isArray(after.members) ? after.members : [])].filter(u => had.has(u)); }
+      } else if (after && isSrvMod(before, uid)) {
+        // server mods: timeouts, slow mode, kicks and bans. Never the owner or other mods.
+        const ck = changedKeys(before, after);
+        if (ck.some(k => !["smute", "sslow", "members", "bans"].includes(k))) deny("Only the server owner can change that.");
+        const mods = new Set(before.smods || []), prot = u => u === before.owner || mods.has(u);
+        const had = new Set(before.members || []);
+        after.members = [...new Set(Array.isArray(after.members) ? after.members : [])].filter(u => had.has(u));
+        if ([...had].some(u => prot(u) && !after.members.includes(u))) deny("Mods can't kick the owner or other mods.");
+        const bb = new Set(before.bans || []);
+        after.bans = [...new Set(Array.isArray(after.bans) ? after.bans : [])].filter(u => typeof u === "string").slice(0, 500);
+        if (after.bans.some(u => !bb.has(u) && prot(u))) deny("Mods can't ban the owner or other mods.");
+        const bm = before.smute || {}, am = after.smute || {};
+        for (const u of mods) if ((+am[u] || 0) !== (+bm[u] || 0)) deny("Mods can't time out other mods.");
+        after.smods = before.smods;
       } else {
         // Anyone else may only remove themselves (leave).
         const ck = changedKeys(before, after || {});
@@ -1178,6 +1328,9 @@ async function checkWrite(ctx, op, path, before, incoming) {
         const w = after.welcome;
         after.welcome = w && typeof w === "object" ? { on: !!w.on, msg: censor(str(w.msg, 300)), rules: censor(str(w.rules, 600)), tags: (Array.isArray(w.tags) ? w.tags : []).map(t => str(t, 20).trim()).filter(t => t && !hasBad(t)).slice(0, 8) } : null;
         after.name = str(after.name, 32); after.desc = censor(str(after.desc, 120));
+        if (after.smute != null) { const o = {}, now = Date.now(); Object.entries(after.smute && typeof after.smute === "object" ? after.smute : {}).slice(0, 300).forEach(([u, t]) => { t = +t || 0; if (/^[A-Za-z0-9_-]{1,80}$/.test(u) && u !== after.owner && t > now) o[u] = Math.min(t, now + 8 * 864e5); }); after.smute = o; }
+        if (after.sslow != null) { const o = {}; Object.entries(after.sslow && typeof after.sslow === "object" ? after.sslow : {}).slice(0, 30).forEach(([c, v]) => { v = Math.round(+v || 0); if (/^[a-z0-9-]{1,24}$/.test(c) && v > 0) o[c] = Math.min(v, 600); }); after.sslow = o; }
+        if (after.smods != null) after.smods = [...new Set(Array.isArray(after.smods) ? after.smods : [])].filter(u => typeof u === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(u) && u !== after.owner).slice(0, 20);
         if (after.bannerBg != null) after.bannerBg = SERVER_BGS.includes(after.bannerBg) ? after.bannerBg : "";
         if (after.bots != null) after.bots = Array.isArray(after.bots) ? [...new Set(after.bots.filter(b => BOT_IDS.includes(b)))] : null;
         if (after.sroles != null) {
@@ -1190,6 +1343,7 @@ async function checkWrite(ctx, op, path, before, incoming) {
           after.smem = o;
         }
         after.chans = (Array.isArray(after.chans) ? after.chans : []).slice(0, 20).map(c => ({ id: str(c.id, 24).toLowerCase().replace(/[^a-z0-9-]/g, "-"), topic: censor(str(c.topic, 120)), ann: !!c.ann, cat: censor(str(c.cat, 24)), see: /^(mods|tag:.{1,20})$/.test(c.see || "") ? c.see : "" })).filter(c => c.id.length >= 2);
+        keepImgs(extra, after.iconImg, after.bannerImg);
         for (const k of ["iconImg", "bannerImg"]) { const m = after[k]; after[k] = m && typeof m === "object" && /^[0-9a-f]{32}$/.test(m.id || "") ? { id: m.id, still: /^[0-9a-f]{32}$/.test(m.still || "") ? m.still : m.id, gif: !!m.gif, anim: !!m.anim } : null; }
         if (!after.chans.length) deny("A server needs at least one channel.");
         if (after.tag != null) { const t = String(after.tag || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 4); if (t && hasBad(t)) deny("That tag has a word we don't allow."); after.tag = t.length >= 2 ? t : ""; }
@@ -1199,7 +1353,7 @@ async function checkWrite(ctx, op, path, before, incoming) {
         if (after.stage != null) after.stage = !!after.stage;
         if (after.stageSpk != null) after.stageSpk = (Array.isArray(after.stageSpk) ? after.stageSpk : []).filter(u => typeof u === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(u)).slice(0, 30);
       }
-      if (before && after && (before.owner === uid || owner)) {
+      if (before && after && (before.owner === uid || owner || isSrvMod(before, uid))) {
         const sc = "s-" + seg[1];
         const bb = new Set(before.bans || []), ab = new Set(after.bans || []);
         for (const u of ab) if (!bb.has(u)) await modLogAdd(ctx, extra, sc, { act: "ban", who: u });
@@ -1218,13 +1372,15 @@ async function checkWrite(ctx, op, path, before, incoming) {
       if (top === "gdm" && !(await inGroup(ctx, key))) deny();
       if (top === "th" && !(await canSeeThread(ctx, key))) deny();
       const ci = top === "ch" ? await chanInfo(ctx, key) : null;
-      const isMod = await ctx.can("manageMessages") || (ci && ci.server && ci.server.owner === uid);
+      const isMod = await ctx.can("manageMessages") || (ci && ci.server && (ci.server.owner === uid || isSrvMod(ci.server, uid)));
 
       if (!before) { // new message
         if (!after || after.uid !== uid) deny("You can only post as yourself.");
         if (await ctx.timedOut()) deny("You're timed out right now.");
         if (ci && ci.rules) deny("#rules is read-only.");
-        if (ci && ci.ann && !(await ctx.can("announce")) && !(ci.server && ci.server.owner === uid)) deny("Only the owner and mods can post announcements.");
+        if (ci && ci.server && !ci.exists) deny("That channel doesn't exist.");
+        if (ci && ci.server && ci.server.owner !== uid && (+((ci.server.smute || {})[uid]) || 0) > Date.now()) deny("You're timed out in this server right now.");
+        if (ci && ci.ann && !(await ctx.can("announce")) && !(ci.server && (ci.server.owner === uid || isSrvMod(ci.server, uid)))) deny("Only the owner and mods can post announcements.");
         if (top === "dm") {
           const other = key.split("~").find(x => x !== uid) || uid;
           const [prof, blocks] = await getDocs(["profiles/" + other, "data/users/" + other + "/blocks"]);
@@ -1232,8 +1388,9 @@ async function checkWrite(ctx, op, path, before, incoming) {
           if (blocks && (blocks.ids || []).includes(uid)) deny("You can't message this gorilla.");
         }
         if (top === "ch") {
-          const m = await ctx.meta(), sl = +m.slow[key.replace(/\./g, "~")] || 0;
-          if (sl > 0 && !(await ctx.can("slowmode"))) {
+          const m = await ctx.meta(), srvSl = ci && ci.server ? +((ci.server.sslow || {})[ci.chan]) || 0 : 0;
+          const sl = Math.max(+m.slow[key.replace(/\./g, "~")] || 0, srvSl);
+          if (sl > 0 && !(await ctx.can("slowmode")) && !(ci && ci.server && (ci.server.owner === uid || isSrvMod(ci.server, uid)))) {
             const ok = await cmd("SET", "slow:" + uid + ":" + key, "1", "EX", sl, "NX");
             if (!ok) deny(`Slow mode is on. Wait a bit before posting again.`);
           }
@@ -1561,11 +1718,18 @@ H.auth = api(async (body, auth, req) => {
     const bad = pwProblem(body.password); if (bad) throw new Fail(400, "weak", bad);
     const code = String(body.code || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
     const uid = await cmd("GET", "email:" + email);
-    const forUid = code && await cmd("GET", "resetcode:" + sha256(code));
-    if (!uid || forUid !== uid) throw new Fail(400, "code", "That reset code doesn't match this email. Ask the owner for a new one.");
+    // The owner can't ask anyone for a code, so they use the recovery key they saved in Vercel (OWNER_RECOVERY_KEY).
+    const rk = String(process.env.OWNER_RECOVERY_KEY || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    let ownerKey = false;
+    if (uid && rk.length >= 16 && code.length === rk.length && crypto.timingSafeEqual(Buffer.from(code), Buffer.from(rk))) {
+      const o = await getDoc("meta/owner");
+      ownerKey = !!(o && o.uid === uid);
+    }
+    const forUid = !ownerKey && code && await cmd("GET", "resetcode:" + sha256(code));
+    if (!uid || (!ownerKey && forUid !== uid)) throw new Fail(400, "code", "That reset code doesn't match this email. Ask the owner for a new one.");
     const l = await getLogin(uid), { salt, hash } = hashPassword(body.password);
     await putLogin(uid, Object.assign(l, { salt, hash, pv: (l.pv || 1) + 1 }));
-    await cmd("DEL", "resetcode:" + sha256(code));
+    if (!ownerKey) await cmd("DEL", "resetcode:" + sha256(code));
     return session(uid);
   }
 
@@ -1712,6 +1876,21 @@ H.db = api(async (body, auth, req) => {
           }
         }
         results.push({ ok: true, docId: hit.id, name: hit.data.name });
+      } else if (o.op === "ytInfo") { // titles for YouTube link previews
+        const ids = (Array.isArray(o.ids) ? o.ids : []).map(String).filter(x => /^[A-Za-z0-9_-]{11}$/.test(x)).slice(0, 10);
+        const cached = ids.length ? await pipe(ids.map(id => ["GET", "yt:" + id])) : [];
+        const out = {};
+        await Promise.all(ids.map(async (id, i) => {
+          if (cached[i]) { try { out[id] = JSON.parse(cached[i]); return; } catch (e) {} }
+          const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 2500);
+          try {
+            const r = await fetch("https://www.youtube.com/oembed?format=json&url=" + encodeURIComponent("https://www.youtube.com/watch?v=" + id), { signal: ctl.signal });
+            const v = r.ok ? await r.json() : null;
+            const info = v ? { title: censor(String(v.title || "").slice(0, 100)), by: censor(String(v.author_name || "").slice(0, 60)) } : { gone: true };
+            out[id] = info; await cmd("SET", "yt:" + id, JSON.stringify(info), "EX", v ? 7 * 86400 : 3600);
+          } catch (e) { out[id] = null; } finally { clearTimeout(t); }
+        }));
+        results.push({ info: out });
       } else if (o.op === "pushKey") {
         results.push({ key: (await vapidKeys()).pub });
       } else if (o.op === "pushTest") {
@@ -1819,6 +1998,7 @@ H.sync = api(async (body, auth) => {
           } else {
             const r = await readable(ctx, path, data);
             if (r != null) changes.push({ path, data: r });
+            else if (path.startsWith("servers/")) changes.push({ path, data: null }); // banned or kicked: drop it from their list
           }
         }
         res.changes = changes;
